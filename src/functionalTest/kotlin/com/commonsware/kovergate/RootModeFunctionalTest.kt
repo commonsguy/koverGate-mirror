@@ -18,6 +18,7 @@ package com.commonsware.kovergate
 
 import java.io.File
 import kotlinx.serialization.json.Json
+import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -88,37 +89,40 @@ class RootModeFunctionalTest {
       )
   }
 
-  private fun writeCalculator(dir: File, covered: Boolean) {
+  private fun writeCalculator(dir: File, covered: Boolean, extraCovered: Int = 0, extraUncovered: Int = 0) {
     val srcDir = File(dir, "src/main/kotlin/com/example").apply { mkdirs() }
     val testDir = File(dir, "src/test/kotlin/com/example").apply { mkdirs() }
 
+    val extraMethods =
+      ((1..extraCovered).map { "    fun extra$it(a: Int): Int = a + $it" } +
+          (1..extraUncovered).map { "    fun gap$it(a: Int): Int = a - $it" })
+        .joinToString("\n")
+    val extraTests =
+      (1..extraCovered).joinToString("\n") { "    @Test fun extra$it() = assertEquals(${it + 1}, calc.extra$it(1))" }
+
     File(srcDir, "Calculator.kt")
       .writeText(
-        """
-        package com.example
-        class Calculator {
-            fun add(a: Int, b: Int): Int = a + b
-            fun subtract(a: Int, b: Int): Int = a - b
-        }
-        """
-          .trimIndent()
+        "package com.example\n" +
+          "class Calculator {\n" +
+          "    fun add(a: Int, b: Int): Int = a + b\n" +
+          "    fun subtract(a: Int, b: Int): Int = a - b\n" +
+          "$extraMethods\n" +
+          "}\n"
       )
 
     val subtractTest = if (covered) "@Test fun subtract() = assertEquals(1, calc.subtract(3, 2))" else ""
 
     File(testDir, "CalculatorTest.kt")
       .writeText(
-        """
-        package com.example
-        import kotlin.test.Test
-        import kotlin.test.assertEquals
-        class CalculatorTest {
-            private val calc = Calculator()
-            @Test fun add() = assertEquals(5, calc.add(2, 3))
-            $subtractTest
-        }
-        """
-          .trimIndent()
+        "package com.example\n" +
+          "import kotlin.test.Test\n" +
+          "import kotlin.test.assertEquals\n" +
+          "class CalculatorTest {\n" +
+          "    private val calc = Calculator()\n" +
+          "    @Test fun add() = assertEquals(5, calc.add(2, 3))\n" +
+          "    $subtractTest\n" +
+          "$extraTests\n" +
+          "}\n"
       )
   }
 
@@ -150,6 +154,18 @@ class RootModeFunctionalTest {
     check(code == 0) { "git ${args.joinToString(" ")} failed ($code): $output" }
   }
 
+  private fun commitAll(message: String) {
+    git("add", ".")
+    git("commit", "-m", message)
+  }
+
+  private fun initGitRepo() {
+    git("init", "-b", "main")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test User")
+    commitAll("Initial commit")
+  }
+
   private fun runner(vararg args: String): GradleRunner =
     GradleRunner.create().withProjectDir(projectDir).withArguments(*args, "--stacktrace").withPluginClasspath()
 
@@ -158,6 +174,61 @@ class RootModeFunctionalTest {
     writeRootBuildFile(rootPlugins, extra)
     writeCalculator(projectDir, covered = true)
     writeKoverGateSubproject("sub")
+  }
+
+  private fun writeAggregateOnlyFixture() {
+    writeSettingsFile("sub")
+    writeRootBuildFile(
+      plugins =
+        """
+        kotlin("jvm") version "2.0.21" apply false
+        id("org.jetbrains.kotlinx.kover") version "$TEST_KOVER_VERSION" apply false
+        id("com.commonsware.kovergate")
+        """
+          .trimIndent(),
+      withTestSetup = false,
+    )
+    writeKoverGateSubproject("sub")
+  }
+
+  private fun runCached(args: List<String>): BuildResult =
+    GradleRunner.create()
+      .withProjectDir(projectDir)
+      .withArguments(args + listOf("--configuration-cache", "--stacktrace"))
+      .withPluginClasspath()
+      .build()
+
+  private fun assertStoredThenReused(args: List<String>) {
+    val task = ":${args.first()}"
+    val stored = runCached(args)
+
+    assertEquals(TaskOutcome.SUCCESS, stored.task(task)?.outcome, "Output:\n${stored.output}")
+    assertTrue(stored.output.contains("Configuration cache entry stored"), "Output:\n${stored.output}")
+
+    val reused = runCached(args)
+
+    assertTrue(reused.output.contains("Reusing configuration cache"), "Output:\n${reused.output}")
+  }
+
+  private fun assertRerunReusesCache(args: List<String>) {
+    val result = runCached(args)
+
+    assertEquals(TaskOutcome.SUCCESS, result.task(":${args.first()}")?.outcome, "Output:\n${result.output}")
+    assertTrue(result.output.contains("Reusing configuration cache"), "Output:\n${result.output}")
+  }
+
+  private fun uncoveredLineCount(reportFile: File, module: String): Int {
+    val aggregate = Json.decodeFromString<AggregateGapReport>(reportFile.readText())
+    val report = aggregate.modules.first { it.module == module }
+
+    return report.files.sumOf { it.uncoveredLines.size }
+  }
+
+  private fun lineTotal(reportFile: File, module: String): Int {
+    val aggregate = Json.decodeFromString<AggregateGapReport>(reportFile.readText())
+    val report = aggregate.modules.first { it.module == module }
+
+    return report.metrics.getValue("LINE").total
   }
 
   @Test
@@ -299,6 +370,98 @@ class RootModeFunctionalTest {
     val failing = runner("koverGateReport").buildAndFail()
 
     assertEquals(TaskOutcome.FAILED, failing.task(":koverGateReport")?.outcome)
+  }
+
+  @Test
+  fun `hybrid full aggregate works under the configuration cache`() {
+    writeHybridFixture()
+    writeSettingsFile("sub", "plain")
+
+    val plain = File(projectDir, "plain").apply { mkdirs() }
+
+    File(plain, "build.gradle.kts")
+      .writeText(
+        """
+        plugins {
+            kotlin("jvm")
+        }
+        repositories { mavenCentral() }
+        """
+          .trimIndent()
+      )
+
+    assertStoredThenReused(listOf("koverGateAggregateReport"))
+
+    val before = lineTotal(aggregateReportFile, ":")
+
+    writeCalculator(projectDir, covered = true, extraCovered = 1)
+    assertRerunReusesCache(listOf("koverGateAggregateReport"))
+
+    val aggregate = Json.decodeFromString<AggregateGapReport>(aggregateReportFile.readText())
+
+    assertEquals(setOf(":", ":sub"), aggregate.modules.map { it.module }.toSet())
+    assertTrue(lineTotal(aggregateReportFile, ":") > before)
+  }
+
+  @Test
+  fun `hybrid scoped aggregate works under the configuration cache`() {
+    writeHybridFixture()
+    initGitRepo()
+    git("checkout", "-b", "feature")
+    writeCalculator(projectDir, covered = true, extraUncovered = 1)
+    commitAll("First change")
+
+    val args = listOf("koverGateAggregateScopedReport", "-PkoverGateBase=main")
+    val reportFile = File(projectDir, "build/reports/kover/aggregate-scoped-gap-report.json")
+
+    assertStoredThenReused(args)
+
+    val before = uncoveredLineCount(reportFile, ":")
+
+    writeCalculator(projectDir, covered = true, extraUncovered = 2)
+    commitAll("Second change")
+    assertRerunReusesCache(args)
+
+    assertTrue(uncoveredLineCount(reportFile, ":") > before)
+  }
+
+  @Test
+  fun `aggregate-only full aggregate works under the configuration cache`() {
+    writeAggregateOnlyFixture()
+
+    assertStoredThenReused(listOf("koverGateReport"))
+
+    val before = lineTotal(gapReportFile, ":sub")
+
+    writeCalculator(File(projectDir, "sub"), covered = true, extraCovered = 1)
+    assertRerunReusesCache(listOf("koverGateReport"))
+
+    assertTrue(lineTotal(gapReportFile, ":sub") > before)
+  }
+
+  @Test
+  fun `aggregate-only scoped aggregate works under the configuration cache`() {
+    writeAggregateOnlyFixture()
+    initGitRepo()
+    git("checkout", "-b", "feature")
+
+    val sub = File(projectDir, "sub")
+
+    writeCalculator(sub, covered = true, extraUncovered = 1)
+    commitAll("First change")
+
+    val args = listOf("koverGateScopedReport", "-PkoverGateBase=main")
+    val reportFile = File(projectDir, "build/reports/kover/scoped-gap-report.json")
+
+    assertStoredThenReused(args)
+
+    val before = uncoveredLineCount(reportFile, ":sub")
+
+    writeCalculator(sub, covered = true, extraUncovered = 2)
+    commitAll("Second change")
+    assertRerunReusesCache(args)
+
+    assertTrue(uncoveredLineCount(reportFile, ":sub") > before)
   }
 
   private fun assertAggregateOnly(vararg args: String) {
