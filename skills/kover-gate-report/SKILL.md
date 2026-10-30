@@ -342,6 +342,12 @@ package you excluded still appears — suspect a **stale** Kover XML before writ
    Then re-read the gap report. Only write new tests once the report is fresh — otherwise you may be chasing a
    phantom gap that fresh coverage already closes.
 
+4. **If a `koverXmlReport*` task fails after the tests ran** with `KoverFreshnessService$Inject_ cannot be cast to
+   ... KoverFreshnessService`, you are on koverGate 0.8.1 or earlier with sibling subprojects that load the plugin in
+   different classloaders (typically versioned `plugins {}` entries in each subproject, with different plugin sets).
+   Upgrade, or declare Kover and koverGate with `apply false` in the root's `plugins {}` and drop the versions in the
+   subprojects. `koverGateDoctor` passes in this state, because it never touches the service.
+
 ## Upgrade Guides
 
 Historical migration notes, oldest first. Each guide is self-contained — jump to the one matching the version

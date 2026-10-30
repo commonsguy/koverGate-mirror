@@ -168,8 +168,11 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
 
   private fun applyAsLeaf(project: Project, extension: CoverageGateExtension) {
     val producerStampFileProvider = project.layout.buildDirectory.file("reports/kover/producer-stamp.txt")
+    val freshnessServiceProvider = freshnessServiceProvider(project)
     val generateTaskProvider =
       project.tasks.register("koverGateGenerateReport", KoverGateReportTask::class.java) {
+        usesService(freshnessServiceProvider)
+        freshnessService.set(freshnessServiceProvider)
         group = "verification"
         description = "Parses Kover XML coverage and writes the gap report JSON"
         projectPath.set(project.path)

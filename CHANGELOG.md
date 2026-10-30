@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Sibling subprojects that load koverGate in different classloaders, such as one that also applies
+  `kotlin("plugin.serialization")` while another does not, no longer fail their Kover XML task with
+  `KoverFreshnessService$Inject_ cannot be cast to ... KoverFreshnessService`. Each classloader now has its own
+  freshness service, and each warns only about its own modules. On 0.8.1 and earlier, work around it by declaring Kover
+  and koverGate with `apply false` in the root's `plugins {}`, and dropping the versions from the subprojects.
+
 ## [0.8.1] - 2026-10-28
 
 ### Added

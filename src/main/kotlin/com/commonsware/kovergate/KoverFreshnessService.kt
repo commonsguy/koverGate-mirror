@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import org.gradle.api.Project
 import org.gradle.api.logging.Logging
 import org.gradle.api.provider.Provider
+import org.gradle.api.provider.SetProperty
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.gradle.build.event.BuildEventsListenerRegistry
@@ -35,13 +36,19 @@ import org.gradle.tooling.events.task.TaskSuccessResult
 /**
  * Name the [KoverFreshnessService] is registered under, shared by [registerFreshnessService] and
  * [freshnessServiceProvider].
+ *
+ * The name is unique per plugin classloader: sibling subprojects can load the plugin in different classloaders, and a
+ * service registered by one is a different class from the one another expects, so they must not share a registration.
  */
-internal const val FRESHNESS_SERVICE_NAME = "koverGateFreshness"
+internal val FRESHNESS_SERVICE_NAME = "koverGateFreshness-${UUID.randomUUID()}"
 
 /**
  * Build-scoped service that records the execution outcome of every task in the build and, when the build finishes, logs
  * a producer-reuse freshness warning for any module whose coverage gate ran against a Kover XML that Gradle served
  * up-to-date or from cache.
+ *
+ * There is one instance per plugin classloader. It hears about every task in the build, but [close] warns only about
+ * the modules recorded in [Params.projectPaths], which are the ones that loaded the plugin through this classloader.
  *
  * It is registered as an [OperationCompletionListener] through `BuildEventsListenerRegistry`, which is the
  * configuration-cache-safe way to observe task outcomes. The warning is emitted from [close] — invoked once at build
@@ -58,7 +65,13 @@ internal const val FRESHNESS_SERVICE_NAME = "koverGateFreshness"
  * point at which a rewrite happening after the gate ran can be observed at all (see the sketch's §2/§5).
  */
 internal abstract class KoverFreshnessService :
-  BuildService<BuildServiceParameters.None>, OperationCompletionListener, AutoCloseable {
+  BuildService<KoverFreshnessService.Params>, OperationCompletionListener, AutoCloseable {
+  /** Parameters of the service. */
+  internal interface Params : BuildServiceParameters {
+    /** Paths of the modules that loaded the plugin through the classloader this service belongs to. */
+    val projectPaths: SetProperty<String>
+  }
+
   /** Id of the build this service instance belongs to, generated once at service creation. */
   val buildId: String = UUID.randomUUID().toString()
 
@@ -106,7 +119,9 @@ internal abstract class KoverFreshnessService :
    * contention warnings for a Kover XML that changed since a gate task read it.
    */
   override fun close() {
-    val warnings = buildReuseWarnings(outcomes)
+    val ownedPaths = parameters.projectPaths.get()
+    val ownedOutcomes = outcomes.filterKeys { taskPath -> koverProjectOf(taskPath) in ownedPaths }
+    val warnings = buildReuseWarnings(ownedOutcomes)
 
     for (warning in warnings) {
       logger.warn(warning)
@@ -130,25 +145,32 @@ internal abstract class KoverFreshnessService :
 }
 
 /**
- * Registers (once per build) the [KoverFreshnessService] and subscribes it to task-completion events via
- * [listenerRegistry], so it can warn at build's end when a coverage gate ran against a Kover XML that Gradle served
- * up-to-date or from cache.
+ * Registers the [KoverFreshnessService] for this plugin classloader (once per classloader) and subscribes it to
+ * task-completion events via [listenerRegistry], so it can warn at build's end when a coverage gate ran against a Kover
+ * XML that Gradle served up-to-date or from cache. On every call, [project] is recorded as one of the modules the
+ * service is responsible for.
  *
  * @param project the module the plugin is applied to
  * @param listenerRegistry the Gradle registry used to subscribe the service as a task-completion listener
  */
 internal fun registerFreshnessService(project: Project, listenerRegistry: BuildEventsListenerRegistry) {
-  val alreadyRegistered = project.gradle.sharedServices.registrations.findByName(FRESHNESS_SERVICE_NAME) != null
+  val sharedServices = project.gradle.sharedServices
+  val alreadyRegistered = sharedServices.registrations.findByName(FRESHNESS_SERVICE_NAME) != null
   val service = freshnessServiceProvider(project)
 
   if (!alreadyRegistered) {
     listenerRegistry.onTaskCompletion(service)
   }
+
+  val params = sharedServices.registrations.getByName(FRESHNESS_SERVICE_NAME).parameters as KoverFreshnessService.Params
+
+  params.projectPaths.add(project.path)
 }
 
 /**
- * Returns the (build-wide, idempotently registered) provider for the [KoverFreshnessService], for wiring into a
- * producer task's `usesService` so its `doLast` stamping action can read [KoverFreshnessService.buildId].
+ * Returns the (idempotently registered) provider for the [KoverFreshnessService] of this plugin classloader, for wiring
+ * into a producer task's `usesService` so its `doLast` stamping action can read [KoverFreshnessService.buildId], and
+ * into the gate task.
  *
  * @param project the module the plugin is applied to
  * @return the shared-services provider for the registered [KoverFreshnessService]

@@ -27,7 +27,6 @@ import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
-import org.gradle.api.services.ServiceReference
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
@@ -343,10 +342,11 @@ public abstract class KoverGateReportTask : DefaultTask() {
   @get:Input public abstract val failOnContendedReport: Property<Boolean>
 
   /**
-   * The build-scoped freshness service, injected by name so [KoverFreshnessService.buildId] can be read synchronously
-   * to detect a producer stamp left over from a previous build.
+   * The freshness service of the plugin classloader this task was loaded through, set where the task is registered, so
+   * [KoverFreshnessService.buildId] can be read synchronously to detect a producer stamp left over from a previous
+   * build.
    */
-  @get:ServiceReference(FRESHNESS_SERVICE_NAME) internal abstract val freshnessService: Property<KoverFreshnessService>
+  @get:Internal internal abstract val freshnessService: Property<KoverFreshnessService>
 
   @TaskAction
   public fun generate() {
