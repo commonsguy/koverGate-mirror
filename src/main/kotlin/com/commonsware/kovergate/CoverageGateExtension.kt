@@ -57,6 +57,14 @@ public abstract class CoverageGateExtension @Inject constructor(private val obje
   public val prettyPrintJson: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
 
   /**
+   * Whether `koverGateGenerateReport` also writes `build/reports/kover/gap-line-counts.json`, holding per-line
+   * instruction and branch counts for every gap line in the module. Defaults to `false`, or to the Gradle property
+   * `koverGateLineCountsReport` when that is set to `true`; a value set here wins over the property. When `false`, any
+   * existing file is deleted.
+   */
+  public val lineCountsReport: Property<Boolean> = objects.property(Boolean::class.java).convention(false)
+
+  /**
    * The task that produces the Kover XML report `koverGateReport` reads. When blank (the default), the plugin
    * auto-detects `koverXmlReportJvm` (JVM projects) or `koverXmlReport` (multiplatform aggregate).
    *

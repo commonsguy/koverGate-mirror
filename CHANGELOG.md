@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Each file entry in `scoped-gap-report.json` now carries `lines`, the instruction and branch counts (`mi`, `ci`, `mb`,
+  `cb`) of its in-scope gap lines. `missedInstructionsCold`, `missedInstructionsResidual`, `gapKind` and
+  `dominantGapKind` are now recomputed from those lines instead of being left out, and `files` is ordered by in-scope
+  leverage. They describe only the in-scope lines, so they differ from the same file in `gap-report.json`.
+- A new `lineCountsReport` property in `koverGate {}`, or `-PkoverGateLineCountsReport=true`, makes
+  `koverGateGenerateReport` also write `gap-line-counts.json`: the same per-line counts for every gap line in the
+  module. The file is deleted when the flag is off. `gap-report.json` is unchanged.
 - `koverGateScopedReport` now also writes `scoped-gap-delta.json`, which compares the in-scope lines with the previous
   scoped run: which became covered, are still reported, changed, regressed, were newly reported or are no longer
   reported. A file whose source changed, or a run with a different merge-base, is flagged instead of compared.

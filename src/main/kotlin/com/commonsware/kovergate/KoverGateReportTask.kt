@@ -253,6 +253,26 @@ internal fun buildJsonOutput(params: JsonOutputParams): String {
   return json.encodeToString<GapReport>(report)
 }
 
+/**
+ * Builds the JSON for `gap-line-counts.json`: each file in [files] with the counts for its gap lines, in the order
+ * given. Zero counts are written explicitly.
+ *
+ * @param projectPath the Gradle project path of the module
+ * @param files the files with gaps, already in report order
+ * @param prettyPrint whether to indent the JSON
+ * @return the JSON-formatted line counts report
+ */
+internal fun buildLineCountsJson(projectPath: String, files: List<FileCoverage>, prettyPrint: Boolean): String {
+  val json = Json { this.prettyPrint = prettyPrint }
+  val report =
+    GapLineCountsReport(
+      module = projectPath,
+      files = files.map { FileLineCounts(it.name, it.packageName, it.gapLineCounts) },
+    )
+
+  return json.encodeToString<GapLineCountsReport>(report)
+}
+
 // ─── The Gradle task ────────────────────────────────────────────────────────
 
 /**
@@ -306,6 +326,18 @@ public abstract class KoverGateReportTask : DefaultTask() {
    * the last build.
    */
   @get:OutputFile public abstract val baselineReportFile: RegularFileProperty
+
+  /**
+   * Whether to also write [lineCountsReportFile]. When `false`, any existing file is deleted so a stale one cannot be
+   * mistaken for current data.
+   */
+  @get:Input public abstract val lineCountsReport: Property<Boolean>
+
+  /**
+   * Output path for the per-line counts of every gap line. Defaults to `build/reports/kover/gap-line-counts.json`; only
+   * present when [lineCountsReport] is `true`.
+   */
+  @get:OutputFile public abstract val lineCountsReportFile: RegularFileProperty
 
   /**
    * Gradle project path (e.g., `:app`), set by the plugin from [org.gradle.api.Project.getPath]. Used as the module
@@ -399,6 +431,7 @@ public abstract class KoverGateReportTask : DefaultTask() {
       )
 
     writeJsonReport(metricResults, filesWithGaps, overallPassed, provenance)
+    writeLineCountsReport(filesWithGaps)
 
     val summary = buildConsoleOutput(projectPath.get(), metricResults, filesWithGaps, overallPassed)
 
@@ -492,6 +525,27 @@ public abstract class KoverGateReportTask : DefaultTask() {
         )
       )
     )
+  }
+
+  /**
+   * Writes [lineCountsReportFile] for [filesWithGaps] when [lineCountsReport] is on, and deletes it when off. Never
+   * throws: the file is not part of the gate's verdict, so any I/O failure is logged at `warn` and otherwise ignored.
+   */
+  private fun writeLineCountsReport(filesWithGaps: List<FileCoverage>) {
+    val file = lineCountsReportFile.get().asFile
+
+    try {
+      if (lineCountsReport.get()) {
+        file.parentFile.mkdirs()
+        file.writeText(buildLineCountsJson(projectPath.get(), filesWithGaps, prettyPrintJson.get()))
+      } else if (file.exists()) {
+        file.delete()
+      }
+    } catch (e: IOException) {
+      logger.warn("KoverGate: failed to update the line counts report: ${e.message}")
+    } catch (e: SecurityException) {
+      logger.warn("KoverGate: failed to update the line counts report: ${e.message}")
+    }
   }
 
   /** Logs the freshness warning (if any) and either logs or fails the build on [contentionWarning] (if any). */

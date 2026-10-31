@@ -434,6 +434,51 @@ class KoverGateReportTaskTest {
   }
 
   @Test
+  fun `JSON output never writes a lines key`() {
+    val files =
+      listOf(
+        FileCoverage(
+          "Foo.kt",
+          "com/example",
+          listOf(45),
+          gapLineCounts = listOf(LineCounts(line = 45, mi = 3, ci = 0, mb = 0, cb = 0)),
+        )
+      )
+    val json =
+      buildJsonOutput(
+        JsonOutputParams(
+          projectPath = ":m",
+          passed = false,
+          metricResults = emptyMap(),
+          filesWithGaps = files,
+          prettyPrint = false,
+        )
+      )
+
+    assertFalse(json.contains("\"lines\""))
+  }
+
+  @Test
+  fun `line counts JSON keeps file order and writes zeros explicitly`() {
+    val files =
+      listOf(
+        FileCoverage("B.kt", "com/b", listOf(2), gapLineCounts = listOf(LineCounts(2, 3, 0, 0, 0))),
+        FileCoverage("A.kt", "com/a", emptyList(), gapLineCounts = listOf(LineCounts(9, 0, 4, 1, 1))),
+      )
+
+    val json = buildLineCountsJson(":m", files, prettyPrint = false)
+    val report = Json.decodeFromString<GapLineCountsReport>(json)
+
+    assertEquals(":m", report.module)
+    assertEquals(listOf("B.kt", "A.kt"), report.files.map { it.name })
+    assertEquals("com/b", report.files[0].packageName)
+    assertEquals(listOf(LineCounts(2, 3, 0, 0, 0)), report.files[0].lines)
+    assertTrue(json.contains("\"ci\":0"))
+    assertTrue(json.contains("\"mb\":0"))
+    assertTrue(json.contains("\"package\":\"com/b\""))
+  }
+
+  @Test
   fun `JSON files array is empty when no gaps`() {
     val report =
       parseJson(

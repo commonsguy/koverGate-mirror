@@ -32,6 +32,7 @@ does not otherwise use koverGate, see **Temporary, Scoped-Only Use**.
      - `partiallyCoveredLines`: line numbers with both covered and missed instructions (`ci > 0 && mi > 0`) — mostly exercised; the residual is frequently synthetic duplicate bytecode (inlined lambdas, coroutine state machines) that no ordinary test can close. Verify against the source before writing tests
      - `missedBranchLines`: per-line `{ line, missed, total, fullyInstructionCovered }` objects for lines with partial branch coverage (`mb > 0`). A `missed`/`total` of `1/2` often marks an unreachable arm (refactor or accept); `2/2` is a genuinely untested branch (write a test). `fullyInstructionCovered: true` means every instruction on the line is covered and only a branch arm is missed — a hint the arm may be synthetic or unreachable, but an `if` with no `else` shows it too and is a real gap, so try the input first. An absent `fullyInstructionCovered` means false
      - `missedInstructionsCold`: missed instructions summed over `uncoveredLines`; `missedInstructionsResidual`: missed instructions summed over `partiallyCoveredLines`. These drive the ordering above — a higher `missedInstructionsCold` means more leverage in closing that file's cold gaps. Treat them as a proxy, not a measure: they count bytecode instructions, not effort, so one line with an inlined lambda can outweigh ten plain statements
+     - `lines` is not in this report: per-line counts for the whole module are written to `gap-line-counts.json` only when `lineCountsReport` is enabled (see **Scoped Report JSON Shape**). The scoped report always has them for its in-scope lines
      - `gapKind`: `cold`, `residual`, `mixed`, or `branchArmsOnly` — the structural shape of the file's gap, derived from which of `uncoveredLines` and `partiallyCoveredLines` are non-empty. Branch on this first. `dominantGapKind` (`cold` or `residual`) names whichever instruction bucket is larger, and is absent when the two are equal (including both-zero) — treat its absence as "no bucket dominates," not as an error. A `gapKind` of `residual` is not a signal to skip the file: residual instructions still count toward the coverage metrics, so verify against the source and write a test if the gap is real
 
 4. **Write targeted tests** to cover the identified lines and branches. Focus on:
@@ -233,7 +234,7 @@ When you only need to cover the lines **you changed on the current branch**, use
    ```
    <module-name>/build/reports/kover/scoped-gap-report.json
    ```
-   Same shape as `gap-report.json` but `metrics` is empty and `files` contains only entries where at least one changed line is uncovered or has a missed branch.
+   Same shape as `gap-report.json` but `metrics` is empty and `files` contains only entries where at least one changed line is uncovered or has a missed branch. Each entry also carries `lines` with per-line counts, and its instruction counts and `gapKind` cover only the in-scope lines (see **Scoped Report JSON Shape**).
 
 3. **Interpret results:**
    - `"passed": true` — no in-scope gaps. The lines you changed are fully covered.
@@ -284,7 +285,16 @@ Use `-PkoverGateBase=<ref>` (not `--base`) for multi-module runs — `--base` is
       "package": "com/example",
       "uncoveredLines": [12],
       "missedBranchLines": [{ "line": 15, "missed": 1, "total": 2 }],
-      "partiallyCoveredLines": [18]
+      "partiallyCoveredLines": [18],
+      "missedInstructionsCold": 4,
+      "missedInstructionsResidual": 2,
+      "gapKind": "mixed",
+      "dominantGapKind": "cold",
+      "lines": [
+        { "line": 12, "mi": 4, "ci": 0, "mb": 0, "cb": 0 },
+        { "line": 15, "mi": 0, "ci": 7, "mb": 1, "cb": 1 },
+        { "line": 18, "mi": 2, "ci": 5, "mb": 0, "cb": 0 }
+      ]
     }
   ],
   "scope": {
@@ -306,7 +316,11 @@ The `scope` block records what the report was filtered with; it appears only on 
 
 If the in-scope results look too broad (lines you did not touch) or too narrow, check `baseRef`, `resolvedBaseRef` and `mergeBase` first. A stale local `main` gives an old merge-base, and `resolvedBaseRef` may show that the name meant a different ref than you expected. After fetching, re-run with `--base=origin/main` (single module) or `-PkoverGateBase=origin/main` (multi-module).
 
-Only `uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` entries that fall on a changed line appear — a partially covered line on its own is enough to keep a file in the scoped report. Lines that were already uncovered (or partially covered) before your branch are excluded. `missedInstructionsCold`, `missedInstructionsResidual`, `gapKind`, and `dominantGapKind` are all absent here — the scoped filter cannot recompute the instruction counts for a filtered subset of lines, so a `gapKind` computed from the filtered result would misrepresent the file's real gap.
+Only `uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` entries that fall on a changed line appear — a partially covered line on its own is enough to keep a file in the scoped report. Lines that were already uncovered (or partially covered) before your branch are excluded. `missedInstructionsCold`, `missedInstructionsResidual`, `gapKind` and `dominantGapKind` are recomputed from the in-scope lines alone, so they describe only the lines you changed and will **not** match the same file's values in `gap-report.json`. That difference is expected; it is not a sign of a stale report, so do not re-run to "fix" it. Triage from the scoped report without cross-referencing `gap-report.json`. They are absent only when the Kover XML has no entry for the file.
+
+`lines` holds `mi`, `ci`, `mb` and `cb` (missed and covered instructions, missed and covered branches) for each in-scope gap line, with zeros written explicitly. `files` arrives ordered by in-scope leverage, so work it top-down. A `gapKind` of `residual` is still not a reason to skip a file.
+
+If you need the same per-line counts for the whole module (for example, to judge a gap outside your changes), ask the user to enable `lineCountsReport` in `koverGate {}` or run with `-PkoverGateLineCountsReport=true`, then read `<module-name>/build/reports/kover/gap-line-counts.json` (gap lines only; deleted whenever the flag is off).
 
 > **Note:** Untracked files (brand-new files not yet staged) are scoped in automatically — every gap line in an untracked, non-gitignored file counts as in scope, no staging required.
 

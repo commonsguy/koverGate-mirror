@@ -167,6 +167,10 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
   }
 
   private fun applyAsLeaf(project: Project, extension: CoverageGateExtension) {
+    extension.lineCountsReport.convention(
+      project.providers.gradleProperty("koverGateLineCountsReport").map { it.toBoolean() }.orElse(false)
+    )
+
     val producerStampFileProvider = project.layout.buildDirectory.file("reports/kover/producer-stamp.txt")
     val freshnessServiceProvider = freshnessServiceProvider(project)
     val generateTaskProvider =
@@ -186,6 +190,8 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
         prettyPrintJson.set(extension.prettyPrintJson)
         jsonReportFile.set(project.layout.buildDirectory.file("reports/kover/gap-report.json"))
         baselineReportFile.set(project.layout.buildDirectory.file("reports/kover/gap-report-baseline.json"))
+        lineCountsReport.set(extension.lineCountsReport)
+        lineCountsReportFile.set(project.layout.buildDirectory.file("reports/kover/gap-line-counts.json"))
         buildScripts.from(buildScriptFiles(project))
         producerStampFile.set(producerStampFileProvider)
         failOnContendedReport.set(extension.failOnContendedReport)

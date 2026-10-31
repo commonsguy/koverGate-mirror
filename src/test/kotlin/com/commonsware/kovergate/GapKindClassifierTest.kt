@@ -79,6 +79,22 @@ class GapKindClassifierTest {
   }
 
   @Test
+  fun `gapKind from flags is MIXED only when both cold and residual are present`() {
+    assertEquals(GapKind.MIXED, classifyGapKind(hasCold = true, hasResidual = true))
+    assertEquals(GapKind.COLD, classifyGapKind(hasCold = true, hasResidual = false))
+    assertEquals(GapKind.RESIDUAL, classifyGapKind(hasCold = false, hasResidual = true))
+    assertEquals(GapKind.BRANCH_ARMS_ONLY, classifyGapKind(hasCold = false, hasResidual = false))
+  }
+
+  @Test
+  fun `dominantGapKind from counts names the larger one and is null on a tie`() {
+    assertEquals(GapKind.COLD, classifyDominantGapKind(cold = 10, residual = 2))
+    assertEquals(GapKind.RESIDUAL, classifyDominantGapKind(cold = 2, residual = 10))
+    assertNull(classifyDominantGapKind(cold = 5, residual = 5))
+    assertNull(classifyDominantGapKind(cold = 0, residual = 0))
+  }
+
+  @Test
   fun `dominantGapKind never returns MIXED or BRANCH_ARMS_ONLY`() {
     val cases =
       listOf(

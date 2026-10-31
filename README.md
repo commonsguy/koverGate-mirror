@@ -45,6 +45,7 @@ koverGate {
     minClassCoverage.set(100)
     disabledMetrics.set(emptySet())
     prettyPrintJson.set(false)
+    lineCountsReport.set(false)
 }
 ```
 
@@ -65,6 +66,9 @@ koverGate {
 
     // Pretty-print the JSON gap report (useful for debugging).
     prettyPrintJson.set(true)
+
+    // Also write per-line counts for every gap line to gap-line-counts.json — see "Per-Line Counts" below.
+    lineCountsReport.set(true)
 
     // Kover XML report task to wire to. Required for Android projects — see below.
     // Defaults to auto-detecting koverXmlReportJvm or koverXmlReport.
@@ -354,6 +358,30 @@ Each metric also carries `headroom`: the covered units separating it from `thres
 
 > **Note:** Every leaf-module `gap-report.json` also carries a `source` provenance block (after `files`) recording which XML the numbers came from and whether it is stale. It is omitted from the example above for brevity — see [Report Provenance & Freshness](#report-provenance--freshness). The aggregate report carries the same block inside each entry of its `modules` array.
 
+### Per-Line Counts
+
+`gap-report.json` lists gap line numbers but not how many instructions or branches each line holds. To get those for the whole module, turn on `lineCountsReport` in the `koverGate {}` block, or pass `-PkoverGateLineCountsReport=true` for a one-off run (at the root of a multi-module build, this reaches every subproject). A value set in the build script wins over `-P`. `koverGateGenerateReport` then also writes `<module>/build/reports/kover/gap-line-counts.json`:
+
+```json
+{
+  "module": ":your-module",
+  "files": [
+    {
+      "name": "Foo.kt",
+      "package": "com/example",
+      "lines": [
+        { "line": 42, "mi": 4, "ci": 0, "mb": 0, "cb": 0 },
+        { "line": 57, "mi": 0, "ci": 7, "mb": 1, "cb": 1 }
+      ]
+    }
+  ]
+}
+```
+
+`mi`, `ci`, `mb` and `cb` are the line's missed instructions, covered instructions, missed branches and covered branches, as JaCoCo reports them. Zeros are written explicitly. Only gap lines (`mi > 0` or `mb > 0`) are listed, so a fully covered line never appears, and `files` is in the same order as `gap-report.json`. When the flag is off, any existing `gap-line-counts.json` is deleted, so a stale file cannot be mistaken for current data. Each module writes its own file; there is no aggregate.
+
+This is a separate file because adding the counts to `gap-report.json` would make it roughly two to two and a half times larger on decently covered code. Scoped reports always carry the counts for their in-scope lines; see **Scoped JSON Output**.
+
 ### Roots That Are Also the Library
 
 Some projects keep the library at the root and add subprojects for a sample app, a CLI or benchmarks, such as
@@ -462,7 +490,16 @@ This runs every submodule's `koverGateScopedReport` task and writes an aggregate
       "package": "com/example",
       "uncoveredLines": [12],
       "missedBranchLines": [{ "line": 15, "missed": 1, "total": 2 }],
-      "partiallyCoveredLines": [18]
+      "partiallyCoveredLines": [18],
+      "missedInstructionsCold": 4,
+      "missedInstructionsResidual": 2,
+      "gapKind": "mixed",
+      "dominantGapKind": "cold",
+      "lines": [
+        { "line": 12, "mi": 4, "ci": 0, "mb": 0, "cb": 0 },
+        { "line": 15, "mi": 0, "ci": 7, "mb": 1, "cb": 1 },
+        { "line": 18, "mi": 2, "ci": 5, "mb": 0, "cb": 0 }
+      ]
     }
   ],
   "scope": {
@@ -483,7 +520,9 @@ The `scope` block records what the report was filtered with. It appears only on 
 - `resolvedBaseRef` — the full ref name git resolved it to, such as `refs/heads/main`, `refs/remotes/origin/main` or `refs/tags/v1`. It is `null` when the base has no single ref name: a commit SHA, `HEAD~1`, or a name that is both a branch and a tag.
 - `mergeBase` — the full SHA of the merge-base of the base and `HEAD`, which is the commit the diff was taken from.
 
-`uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` are all filtered down to the changed-line subset the same way — a partially covered line on its own is enough to keep a file in scope and flip `passed` to `false`. `missedInstructionsCold`, `missedInstructionsResidual`, `gapKind`, and `dominantGapKind` are all absent here: the scoped filter narrows `gap-report.json`'s existing line lists to the changed subset, but it has no access to the per-line instruction counts needed to recompute the sums for that subset, so a `gapKind` derived from the filtered result would misrepresent the file's real gap. All four fields are left unset rather than publish a number or a label that no longer matches the filtered lines.
+`uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` are all filtered down to the changed-line subset the same way — a partially covered line on its own is enough to keep a file in scope and flip `passed` to `false`. `missedInstructionsCold`, `missedInstructionsResidual`, `gapKind` and `dominantGapKind` are recomputed from the in-scope lines alone, so they describe only the lines you changed and will not match the same file's values in `gap-report.json`. That difference is expected, not a sign of a stale report. They are absent only when the Kover XML has no entry for the file.
+
+`lines` holds the instruction and branch counts for each in-scope gap line: `mi`, `ci`, `mb` and `cb` are the line's missed instructions, covered instructions, missed branches and covered branches. Zeros are written explicitly, and a fully covered line never appears. `files` is ordered by in-scope leverage, the same way as in `gap-report.json`. To get the same counts for the whole module, see **Per-Line Counts**.
 
 - `"passed": true` when `files` is empty (no in-scope gaps).
 - `"passed": false` when at least one changed line is uncovered or has a missed branch.

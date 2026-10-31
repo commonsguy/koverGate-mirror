@@ -387,6 +387,42 @@ class ScopedReportFunctionalTest {
   }
 
   @Test
+  fun `scoped entry carries line counts that its own fields add up to`() {
+    writeSettingsFile()
+    writeBuildFile()
+    writeCalculatorSource(includeMultiply = false)
+    writeCalculatorTest(testMultiply = false)
+
+    git("init")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test User")
+    git("add", ".")
+    git("commit", "-m", "Initial commit")
+    git("checkout", "-b", "feature")
+
+    writeClassifierSource()
+    writeClassifierTest()
+
+    runner("test", "koverGateReport").build()
+    runner("koverGateScopedReport", "-PkoverGateBase=main").build()
+
+    val report =
+      Json.decodeFromString<GapReport>(File(projectDir, "build/reports/kover/scoped-gap-report.json").readText())
+    val entry = report.files.single { it.name == "Classifier.kt" }
+    val coldLines = entry.uncoveredLines.toSet()
+    val residualLines = entry.partiallyCoveredLines.toSet()
+
+    assertTrue(entry.gapKind != null, "Scoped entry should carry gapKind. Got: $entry")
+    assertTrue(entry.lines.isNotEmpty(), "Scoped entry should carry lines. Got: $entry")
+    assertEquals(entry.lines.filter { it.line in coldLines }.sumOf { it.mi }, entry.missedInstructionsCold)
+    assertEquals(entry.lines.filter { it.line in residualLines }.sumOf { it.mi }, entry.missedInstructionsResidual)
+    assertFalse(
+      File(projectDir, "build/reports/kover/gap-report.json").readText().contains("\"lines\""),
+      "gap-report.json must not carry per-line counts",
+    )
+  }
+
+  @Test
   fun `scoped report includes an untracked file`() {
     writeSettingsFile()
     writeBuildFile()
@@ -675,6 +711,12 @@ class ScopedReportFunctionalTest {
 
     // Overall aggregate should fail
     assertFalse(aggregate.passed, "Aggregate should report failure when any module has gaps")
+
+    // The per-file fields and line counts survive aggregation
+    assertTrue(
+      aggregate.modules.flatMap { it.files }.all { it.gapKind != null && it.lines.isNotEmpty() },
+      "Aggregated entries should keep gapKind and lines",
+    )
 
     // Each module report should have empty metrics
     assertTrue(aggregate.modules.all { it.metrics.isEmpty() }, "All module reports should have empty metrics")

@@ -81,15 +81,18 @@ public data class MetricJson(
  *   often produced by synthetic duplicate bytecode (inlined lambdas, coroutine state machines) that no ordinary test
  *   can close
  * @param missedInstructionsCold missed instructions summed over [uncoveredLines] — instructions on lines that never
- *   executed. `null` in a scoped report, where the per-line data needed to recompute this for a filtered subset of
- *   lines is unavailable
+ *   executed. In a scoped report this covers only the in-scope lines, so it will not match the same file in the full
+ *   report; it is `null` only when the Kover XML has no entry for the file
  * @param missedInstructionsResidual missed instructions summed over [partiallyCoveredLines] — instructions on lines
- *   that did execute, frequently synthetic duplicate bytecode. `null` for the same reason as [missedInstructionsCold]
+ *   that did execute, frequently synthetic duplicate bytecode. Scoped and `null` in the same way as
+ *   [missedInstructionsCold]
  * @param gapKind the structural shape of this file's gap, derived from which of [uncoveredLines] and
- *   [partiallyCoveredLines] are non-empty. `null` for the same reason as [missedInstructionsCold]
+ *   [partiallyCoveredLines] are non-empty. Scoped and `null` in the same way as [missedInstructionsCold]
  * @param dominantGapKind [COLD][GapKind.COLD] or [RESIDUAL][GapKind.RESIDUAL] depending on which of
  *   [missedInstructionsCold] and [missedInstructionsResidual] is larger; `null` when the two are equal (including when
- *   both are zero) or for the same reason as [missedInstructionsCold]
+ *   both are zero) or in the same cases as [missedInstructionsCold]
+ * @param lines per-line instruction and branch counts for each gap line. Written only in a scoped report, where it
+ *   holds the in-scope gap lines; empty, and therefore omitted from the JSON, in the full report
  */
 @Serializable
 public data class FileGap(
@@ -102,6 +105,42 @@ public data class FileGap(
   val missedInstructionsResidual: Int? = null,
   val gapKind: GapKind? = null,
   val dominantGapKind: GapKind? = null,
+  val lines: List<LineCounts> = emptyList(),
+)
+
+/**
+ * Instruction and branch counts for one source line, as JaCoCo reports them.
+ *
+ * No property has a default, so zero counts are always written.
+ *
+ * @param line the 1-based source line number
+ * @param mi the number of missed instructions on the line
+ * @param ci the number of covered instructions on the line
+ * @param mb the number of missed branches on the line
+ * @param cb the number of covered branches on the line
+ */
+@Serializable public data class LineCounts(val line: Int, val mi: Int, val ci: Int, val mb: Int, val cb: Int)
+
+/**
+ * Top-level structure written to gap-line-counts.json: per-line counts for every gap line in a module.
+ *
+ * @param module the Gradle project path (e.g., `:app`) of the module being reported
+ * @param files the source files that have gap lines, in the same order as the module's gap report
+ */
+@Serializable public data class GapLineCountsReport(val module: String, val files: List<FileLineCounts>)
+
+/**
+ * The gap lines of one source file within a [GapLineCountsReport].
+ *
+ * @param name the simple file name (e.g., "Foo.kt")
+ * @param packageName the package of the file (e.g., "com/example"), serialized as the JSON key `"package"`
+ * @param lines counts for each line with a missed instruction or branch, sorted by line
+ */
+@Serializable
+public data class FileLineCounts(
+  val name: String,
+  @SerialName("package") val packageName: String,
+  val lines: List<LineCounts>,
 )
 
 /**

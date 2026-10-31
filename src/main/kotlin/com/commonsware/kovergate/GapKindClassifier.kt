@@ -20,17 +20,23 @@ package com.commonsware.kovergate
  * Classifies [file]'s gap by which of [FileCoverage.uncoveredLines] and [FileCoverage.partiallyCoveredLines] are
  * non-empty. Purely structural — no thresholds, no instruction counts.
  */
-internal fun classifyGapKind(file: FileCoverage): GapKind {
-  val hasCold = file.uncoveredLines.isNotEmpty()
-  val hasResidual = file.partiallyCoveredLines.isNotEmpty()
+internal fun classifyGapKind(file: FileCoverage): GapKind =
+  classifyGapKind(
+    hasCold = file.uncoveredLines.isNotEmpty(),
+    hasResidual = file.partiallyCoveredLines.isNotEmpty(),
+  )
 
-  return when {
+/**
+ * Classifies a gap by whether it holds cold lines ([hasCold]) and residual lines ([hasResidual]), for callers that have
+ * only a subset of a file's lines. Purely structural — no thresholds, no instruction counts.
+ */
+internal fun classifyGapKind(hasCold: Boolean, hasResidual: Boolean): GapKind =
+  when {
     hasCold && hasResidual -> GapKind.MIXED
     hasCold -> GapKind.COLD
     hasResidual -> GapKind.RESIDUAL
     else -> GapKind.BRANCH_ARMS_ONLY
   }
-}
 
 /**
  * Names whichever of [FileCoverage.missedInstructionsCold] or [FileCoverage.missedInstructionsResidual] is larger for
@@ -38,8 +44,15 @@ internal fun classifyGapKind(file: FileCoverage): GapKind {
  * returns [GapKind.MIXED] or [GapKind.BRANCH_ARMS_ONLY].
  */
 internal fun classifyDominantGapKind(file: FileCoverage): GapKind? =
+  classifyDominantGapKind(file.missedInstructionsCold, file.missedInstructionsResidual)
+
+/**
+ * Names whichever of [cold] or [residual] missed instructions is larger, or `null` when the two are equal. Never
+ * returns [GapKind.MIXED] or [GapKind.BRANCH_ARMS_ONLY].
+ */
+internal fun classifyDominantGapKind(cold: Int, residual: Int): GapKind? =
   when {
-    file.missedInstructionsCold > file.missedInstructionsResidual -> GapKind.COLD
-    file.missedInstructionsResidual > file.missedInstructionsCold -> GapKind.RESIDUAL
+    cold > residual -> GapKind.COLD
+    residual > cold -> GapKind.RESIDUAL
     else -> null
   }

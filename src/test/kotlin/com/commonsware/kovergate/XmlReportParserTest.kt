@@ -507,4 +507,35 @@ class XmlReportParserTest {
 
     assertEquals(listOf(3, 5, 9), file.instrumentedLines)
   }
+
+  @Test
+  fun `gap line counts hold every line with a missed instruction or branch, sorted, and leave out covered lines`() {
+    val result =
+      parseXml(
+        """
+        <report name="test">
+            <package name="com/example">
+                <sourcefile name="Foo.kt">
+                    <line nr="20" mi="0" ci="8" mb="1" cb="1"/>
+                    <line nr="3" mi="4" ci="0" mb="0" cb="0"/>
+                    <line nr="12" mi="0" ci="5" mb="0" cb="0"/>
+                    <line nr="9" mi="2" ci="6" mb="0" cb="0"/>
+                </sourcefile>
+            </package>
+        </report>
+        """
+          .trimIndent()
+      )
+
+    val file = result.files.single()
+
+    assertEquals(
+      listOf(
+        LineCounts(line = 3, mi = 4, ci = 0, mb = 0, cb = 0),
+        LineCounts(line = 9, mi = 2, ci = 6, mb = 0, cb = 0),
+        LineCounts(line = 20, mi = 0, ci = 8, mb = 1, cb = 1),
+      ),
+      file.gapLineCounts,
+    )
+  }
 }

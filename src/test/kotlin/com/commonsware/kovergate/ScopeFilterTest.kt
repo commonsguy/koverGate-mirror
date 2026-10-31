@@ -176,7 +176,7 @@ class ScopeFilterTest {
   }
 
   @Test
-  fun `scoped output omits missed instruction counts even when the source gap carried them`() {
+  fun `scoped output omits missed instruction counts when no line counts are available`() {
     val gap =
       FileGap(
         "Calculator.kt",
@@ -289,7 +289,7 @@ class ScopeFilterTest {
   }
 
   @Test
-  fun `scoped output omits gapKind and dominantGapKind even when the source gap carried them`() {
+  fun `scoped output omits gapKind and dominantGapKind when no line counts are available`() {
     val gap =
       FileGap(
         "Calculator.kt",
@@ -310,5 +310,119 @@ class ScopeFilterTest {
 
     assertFalse(encoded.contains("gapKind"))
     assertFalse(encoded.contains("dominantGapKind"))
+  }
+
+  private val calculatorPath = "src/main/kotlin/com/example/Calculator.kt"
+
+  private fun counts(line: Int, mi: Int, ci: Int = 0, mb: Int = 0, cb: Int = 0) = LineCounts(line, mi, ci, mb, cb)
+
+  private fun scopedFilter(
+    changed: Set<Int>,
+    lines: List<LineCounts>?,
+    untracked: Boolean = false,
+    path: (FileGap) -> String = { calculatorPath },
+  ) =
+    BranchDiffScopeFilter(
+      changedLinesByPath = mapOf(calculatorPath to changed),
+      untrackedPaths = if (untracked) setOf(calculatorPath) else emptySet(),
+      resolvePath = path,
+      lineCountsOf = { lines },
+    )
+
+  private val mixedGap =
+    FileGap(
+      "Calculator.kt",
+      "com/example",
+      uncoveredLines = listOf(5, 6, 50),
+      missedBranchLines = listOf(BranchGap(30, 1, 2)),
+      partiallyCoveredLines = listOf(20, 60),
+    )
+
+  private val mixedLines =
+    listOf(
+      counts(5, mi = 4),
+      counts(6, mi = 3),
+      counts(20, mi = 2, ci = 6),
+      counts(30, mi = 0, ci = 8, mb = 1, cb = 1),
+      counts(50, mi = 10),
+      counts(60, mi = 7, ci = 1),
+    )
+
+  @Test
+  fun `sums missed instructions over in-scope lines only`() {
+    val result = scopedFilter(setOf(5, 6, 20), mixedLines).apply(report(mixedGap))
+    val file = result.files.single()
+
+    assertEquals(7, file.missedInstructionsCold)
+    assertEquals(2, file.missedInstructionsResidual)
+  }
+
+  @Test
+  fun `lines are filtered to the scope`() {
+    val result = scopedFilter(setOf(5, 30), mixedLines).apply(report(mixedGap))
+
+    assertEquals(listOf(counts(5, mi = 4), counts(30, mi = 0, ci = 8, mb = 1, cb = 1)), result.files.single().lines)
+  }
+
+  @Test
+  fun `gapKind and dominantGapKind reflect the in-scope subset`() {
+    val result = scopedFilter(setOf(5, 6), mixedLines).apply(report(mixedGap))
+    val file = result.files.single()
+
+    assertEquals(GapKind.COLD, file.gapKind)
+    assertEquals(GapKind.COLD, file.dominantGapKind)
+  }
+
+  @Test
+  fun `a branch-arms-only subset has zero counts and branchArmsOnly`() {
+    val result = scopedFilter(setOf(30), mixedLines).apply(report(mixedGap))
+    val file = result.files.single()
+
+    assertEquals(0, file.missedInstructionsCold)
+    assertEquals(0, file.missedInstructionsResidual)
+    assertEquals(GapKind.BRANCH_ARMS_ONLY, file.gapKind)
+    assertEquals(null, file.dominantGapKind)
+  }
+
+  @Test
+  fun `every line of an untracked file is in scope for the counts`() {
+    val result = scopedFilter(emptySet(), mixedLines, untracked = true).apply(report(mixedGap))
+    val file = result.files.single()
+
+    assertEquals(17, file.missedInstructionsCold)
+    assertEquals(9, file.missedInstructionsResidual)
+    assertEquals(mixedLines, file.lines)
+    assertEquals(GapKind.MIXED, file.gapKind)
+  }
+
+  @Test
+  fun `files are ordered by in-scope leverage rather than whole-file order`() {
+    val small = FileGap("Small.kt", "com/example", listOf(1, 2), emptyList())
+    val big = FileGap("Big.kt", "com/example", listOf(1, 2), emptyList())
+    val lookup = { gap: FileGap ->
+      if (gap.name == "Small.kt") listOf(counts(1, mi = 20), counts(2, mi = 20))
+      else listOf(counts(1, mi = 1), counts(2, mi = 1))
+    }
+    val filter =
+      BranchDiffScopeFilter(
+        changedLinesByPath = mapOf("a/Small.kt" to setOf(1, 2), "a/Big.kt" to setOf(1)),
+        resolvePath = { "a/${it.name}" },
+        lineCountsOf = lookup,
+      )
+
+    val result = filter.apply(report(big, small))
+
+    assertEquals(listOf("Small.kt", "Big.kt"), result.files.map { it.name })
+  }
+
+  @Test
+  fun `zero counts are written explicitly`() {
+    val result = scopedFilter(setOf(30), mixedLines).apply(report(mixedGap))
+    val encoded = Json.encodeToString(GapReport.serializer(), result)
+
+    assertTrue(encoded.contains("\"missedInstructionsCold\":0"))
+    assertTrue(encoded.contains("\"missedInstructionsResidual\":0"))
+    assertTrue(encoded.contains("\"mi\":0"))
+    assertTrue(encoded.contains("\"ci\":8"))
   }
 }

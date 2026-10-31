@@ -53,6 +53,8 @@ internal data class BranchLine(
  * @property missedInstructionsResidual missed instructions (`mi`) summed over [partiallyCoveredLines] — instructions on
  *   lines that did execute, frequently synthetic duplicate bytecode
  * @property instrumentedLines line numbers holding at least one instruction, covered or not (`mi + ci > 0`)
+ * @property gapLineCounts counts for each line with a missed instruction or branch (`mi > 0 || mb > 0`), sorted by line
+ *   — the union of [uncoveredLines], [partiallyCoveredLines] and the lines of [branchLines]
  */
 internal data class FileCoverage(
   val name: String,
@@ -65,6 +67,7 @@ internal data class FileCoverage(
   val missedInstructionsCold: Int = 0,
   val missedInstructionsResidual: Int = 0,
   val instrumentedLines: List<Int> = emptyList(),
+  val gapLineCounts: List<LineCounts> = emptyList(),
 )
 
 /**
@@ -184,6 +187,7 @@ internal object XmlReportParser {
     val partiallyCoveredLines = mutableListOf<Int>()
     val branchLines = mutableListOf<BranchLine>()
     val instrumentedLines = mutableListOf<Int>()
+    val gapLineCounts = mutableListOf<LineCounts>()
     val lines = sf.getElementsByTagName("line")
     var missedInstructionsCold = 0
     var missedInstructionsResidual = 0
@@ -197,6 +201,7 @@ internal object XmlReportParser {
       val covered = line.getAttribute("cb").toIntOrNull() ?: 0
 
       if (mi + ci > 0) instrumentedLines += nr
+      if (mi > 0 || missed > 0) gapLineCounts += LineCounts(line = nr, mi = mi, ci = ci, mb = missed, cb = covered)
 
       when {
         mi > 0 && ci == 0 -> {
@@ -225,6 +230,7 @@ internal object XmlReportParser {
       missedInstructionsCold = missedInstructionsCold,
       missedInstructionsResidual = missedInstructionsResidual,
       instrumentedLines = instrumentedLines.sorted(),
+      gapLineCounts = gapLineCounts.sortedBy { it.line },
     )
   }
 

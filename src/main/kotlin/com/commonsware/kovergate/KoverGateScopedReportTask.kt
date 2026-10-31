@@ -43,7 +43,9 @@ import org.gradle.work.DisableCachingByDefault
  *
  * The task does not fail the build on in-scope gaps — it is a reporting task, not a gate. Output is written to
  * `build/reports/kover/scoped-gap-report.json` with the same `GapReport` shape, but `metrics` is empty and `passed` is
- * `true` only when no in-scope gaps remain.
+ * `true` only when no in-scope gaps remain. Each file entry carries `lines` and the missed-instruction counts,
+ * `gapKind` and `dominantGapKind`, all recomputed from its in-scope lines alone, and files are ordered by that in-scope
+ * leverage.
  */
 @DisableCachingByDefault(because = "Git working-tree state is an untracked input; caching would produce stale results")
 public abstract class KoverGateScopedReportTask : DefaultTask() {
@@ -172,6 +174,10 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
     val sourceRootsList = sourceRoots.files.toList()
     val resolvePath = { gap: FileGap -> resolveGitRelativePath(gap, sourceRootsList, gitRoot) }
 
+    // Parse the Kover XML once; the gap-line counts and the line-level delta both read it
+    val coverageFiles = parseFilteredCoverage(xmlReportFile.get().asFile, excludePatterns.get()).files
+    val gapLineCounts = coverageFiles.associate { (it.packageName to it.name) to it.gapLineCounts }
+
     // Select and apply the scope filter
     val untrackedPaths = gitDiff.get().untrackedPaths
     val filter =
@@ -181,6 +187,7 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
             changedLinesByPath = gitDiff.get().changedLinesByPath,
             untrackedPaths = untrackedPaths,
             resolvePath = resolvePath,
+            lineCountsOf = { gap -> gapLineCounts[gap.packageName to gap.name] },
           )
       }
 
@@ -212,15 +219,17 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
 
     logger.lifecycle(summary)
 
-    writeLineDelta(sourceRootsList)
+    writeLineDelta(coverageFiles, sourceRootsList)
   }
 
   /**
    * Compares this run's in-scope lines with the previous run's, writes the delta and then this run's state for the next
    * run, and logs a one-line summary.
+   *
+   * @param files the parsed coverage of every file in the Kover XML
+   * @param sourceRootsList the module's source roots
    */
-  private fun writeLineDelta(sourceRootsList: List<File>) {
-    val files = parseFilteredCoverage(xmlReportFile.get().asFile, excludePatterns.get()).files
+  private fun writeLineDelta(files: List<FileCoverage>, sourceRootsList: List<File>) {
     val current = buildScopedLineState(files, gitDiff.get(), ignoreSpaceChange.get(), sourceRootsList)
     val stateFile = lineStateFile.get().asFile
     val baseline = readLineState(stateFile)

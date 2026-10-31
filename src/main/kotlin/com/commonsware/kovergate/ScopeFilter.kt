@@ -61,11 +61,15 @@ internal fun lineScopeOf(
  * @param untrackedPaths git-root-relative paths of files that are untracked and not gitignored; every gap line in a
  *   matched file is retained unfiltered, since an untracked file has no "changed lines" to diff against
  * @param resolvePath resolves a [FileGap] to its git-root-relative path, or `null` if the file cannot be located
+ * @param lineCountsOf supplies the gap-line counts for a [FileGap], or `null` if the Kover XML has no entry for it.
+ *   When present, the scoped file's `lines`, missed-instruction counts, `gapKind` and `dominantGapKind` are recomputed
+ *   from the in-scope lines alone; when `null`, those fields are left unset rather than reported wrongly
  */
 internal class BranchDiffScopeFilter(
   private val changedLinesByPath: Map<String, Set<Int>>,
   private val untrackedPaths: Set<String> = emptySet(),
   private val resolvePath: (FileGap) -> String?,
+  private val lineCountsOf: (FileGap) -> List<LineCounts>? = { null },
 ) : ScopeFilter {
   override fun apply(report: GapReport): GapReport {
     val scopedFiles =
@@ -79,16 +83,54 @@ internal class BranchDiffScopeFilter(
         if (uncovered.isEmpty() && missedBranch.isEmpty() && partiallyCovered.isEmpty()) {
           null
         } else {
-          FileGap(
-            name = file.name,
-            packageName = file.packageName,
-            uncoveredLines = uncovered,
-            missedBranchLines = missedBranch,
-            partiallyCoveredLines = partiallyCovered,
-          )
+          val scoped =
+            FileGap(
+              name = file.name,
+              packageName = file.packageName,
+              uncoveredLines = uncovered,
+              missedBranchLines = missedBranch,
+              partiallyCoveredLines = partiallyCovered,
+            )
+
+          withLineCounts(scoped, lineCountsOf(file)?.filter { inScope(it.line) })
         }
       }
 
-    return GapReport(module = report.module, passed = scopedFiles.isEmpty(), metrics = emptyMap(), files = scopedFiles)
+    return GapReport(
+      module = report.module,
+      passed = scopedFiles.isEmpty(),
+      metrics = emptyMap(),
+      files = scopedFiles.sortedWith(leverageOrder),
+    )
+  }
+
+  /**
+   * Returns [file] with [lines] and the four per-file fields derived from them, or [file] unchanged when [lines] is
+   * `null`.
+   */
+  private fun withLineCounts(file: FileGap, lines: List<LineCounts>?): FileGap =
+    if (lines == null) {
+      file
+    } else {
+      val cold = file.uncoveredLines.toSet()
+      val residual = file.partiallyCoveredLines.toSet()
+      val missedCold = lines.filter { it.line in cold }.sumOf { it.mi }
+      val missedResidual = lines.filter { it.line in residual }.sumOf { it.mi }
+
+      file.copy(
+        missedInstructionsCold = missedCold,
+        missedInstructionsResidual = missedResidual,
+        gapKind = classifyGapKind(hasCold = cold.isNotEmpty(), hasResidual = residual.isNotEmpty()),
+        dominantGapKind = classifyDominantGapKind(missedCold, missedResidual),
+        lines = lines,
+      )
+    }
+
+  private companion object {
+    /** Cold descending, residual descending, then name ascending, treating an unset count as zero. */
+    val leverageOrder: Comparator<FileGap> =
+      compareByDescending<FileGap> { it.missedInstructionsCold ?: 0 }
+        .thenByDescending { it.missedInstructionsResidual ?: 0 }
+        .thenBy { it.name }
   }
 }
