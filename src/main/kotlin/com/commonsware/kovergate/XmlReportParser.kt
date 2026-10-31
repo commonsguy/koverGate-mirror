@@ -52,6 +52,7 @@ internal data class BranchLine(
  *   never executed
  * @property missedInstructionsResidual missed instructions (`mi`) summed over [partiallyCoveredLines] — instructions on
  *   lines that did execute, frequently synthetic duplicate bytecode
+ * @property instrumentedLines line numbers holding at least one instruction, covered or not (`mi + ci > 0`)
  */
 internal data class FileCoverage(
   val name: String,
@@ -63,6 +64,7 @@ internal data class FileCoverage(
   val partiallyCoveredLines: List<Int> = emptyList(),
   val missedInstructionsCold: Int = 0,
   val missedInstructionsResidual: Int = 0,
+  val instrumentedLines: List<Int> = emptyList(),
 )
 
 /**
@@ -181,6 +183,7 @@ internal object XmlReportParser {
     val uncoveredLines = mutableListOf<Int>()
     val partiallyCoveredLines = mutableListOf<Int>()
     val branchLines = mutableListOf<BranchLine>()
+    val instrumentedLines = mutableListOf<Int>()
     val lines = sf.getElementsByTagName("line")
     var missedInstructionsCold = 0
     var missedInstructionsResidual = 0
@@ -192,6 +195,8 @@ internal object XmlReportParser {
       val ci = line.getAttribute("ci").toIntOrNull() ?: 0
       val missed = line.getAttribute("mb").toIntOrNull() ?: 0
       val covered = line.getAttribute("cb").toIntOrNull() ?: 0
+
+      if (mi + ci > 0) instrumentedLines += nr
 
       when {
         mi > 0 && ci == 0 -> {
@@ -219,6 +224,7 @@ internal object XmlReportParser {
       partiallyCoveredLines = partiallyCoveredLines.sorted(),
       missedInstructionsCold = missedInstructionsCold,
       missedInstructionsResidual = missedInstructionsResidual,
+      instrumentedLines = instrumentedLines.sorted(),
     )
   }
 

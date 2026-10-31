@@ -34,6 +34,25 @@ internal interface ScopeFilter {
 }
 
 /**
+ * Decides which lines of a file are in a branch scope: every line of an untracked file, otherwise the file's changed
+ * lines.
+ *
+ * @param path the file's git-root-relative path
+ * @param changedLinesByPath map from git-root-relative path to the set of lines changed on the branch
+ * @param untrackedPaths git-root-relative paths of files that are untracked and not gitignored
+ * @return a predicate that is true for a 1-based line number in scope
+ */
+internal fun lineScopeOf(
+  path: String,
+  changedLinesByPath: Map<String, Set<Int>>,
+  untrackedPaths: Set<String>,
+): (Int) -> Boolean {
+  val changed = changedLinesByPath[path].orEmpty()
+
+  return { line -> path in untrackedPaths || line in changed }
+}
+
+/**
  * A [ScopeFilter] that retains only the uncovered, partially covered, and missed-branch lines that fall within the
  * lines changed on the current branch, plus every gap line in a file that is untracked (never `git add`-ed) and not
  * gitignored.
@@ -52,21 +71,10 @@ internal class BranchDiffScopeFilter(
     val scopedFiles =
       report.files.mapNotNull { file ->
         val path = resolvePath(file) ?: return@mapNotNull null
-        val uncovered: List<Int>
-        val missedBranch: List<BranchGap>
-        val partiallyCovered: List<Int>
-
-        if (path in untrackedPaths) {
-          uncovered = file.uncoveredLines
-          missedBranch = file.missedBranchLines
-          partiallyCovered = file.partiallyCoveredLines
-        } else {
-          val changed = changedLinesByPath[path] ?: emptySet()
-
-          uncovered = file.uncoveredLines.filter { it in changed }
-          missedBranch = file.missedBranchLines.filter { it.line in changed }
-          partiallyCovered = file.partiallyCoveredLines.filter { it in changed }
-        }
+        val inScope = lineScopeOf(path, changedLinesByPath, untrackedPaths)
+        val uncovered = file.uncoveredLines.filter(inScope)
+        val missedBranch = file.missedBranchLines.filter { inScope(it.line) }
+        val partiallyCovered = file.partiallyCoveredLines.filter(inScope)
 
         if (uncovered.isEmpty() && missedBranch.isEmpty() && partiallyCovered.isEmpty()) {
           null

@@ -16,6 +16,8 @@
 
 package com.commonsware.kovergate
 
+import java.io.File
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -23,6 +25,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
@@ -98,6 +101,32 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
    * Defaults to `build/reports/kover/scoped-gap-report.json`.
    */
   @get:OutputFile public abstract val scopedReportFile: RegularFileProperty
+
+  /**
+   * The Kover XML report that the gap report was generated from, re-read to find each in-scope instrumented line for
+   * the line-level delta.
+   */
+  @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) public abstract val xmlReportFile: RegularFileProperty
+
+  /**
+   * Class-name patterns excluded from the report, applied to [xmlReportFile] exactly as the generate task applies them,
+   * so the line-level delta agrees with the gap report.
+   */
+  @get:Input public abstract val excludePatterns: SetProperty<String>
+
+  /**
+   * The output line-level delta JSON file, comparing this run's in-scope lines with the previous run's.
+   *
+   * Defaults to `build/reports/kover/scoped-gap-delta.json`.
+   */
+  @get:OutputFile public abstract val scopedDeltaFile: RegularFileProperty
+
+  /**
+   * The output file recording this run's in-scope lines for the next run to compare against. Its format is internal.
+   *
+   * Defaults to `build/reports/kover/scoped-line-state.json`.
+   */
+  @get:OutputFile public abstract val lineStateFile: RegularFileProperty
 
   /**
    * Whether to pretty-print the JSON gap report output.
@@ -182,5 +211,41 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
       "Scoped coverage gate [$status] for ${projectPath.get()} ($gapCount $fileSuffix with in-scope gaps$untrackedNote)"
 
     logger.lifecycle(summary)
+
+    writeLineDelta(sourceRootsList)
+  }
+
+  /**
+   * Compares this run's in-scope lines with the previous run's, writes the delta and then this run's state for the next
+   * run, and logs a one-line summary.
+   */
+  private fun writeLineDelta(sourceRootsList: List<File>) {
+    val files = parseFilteredCoverage(xmlReportFile.get().asFile, excludePatterns.get()).files
+    val current = buildScopedLineState(files, gitDiff.get(), ignoreSpaceChange.get(), sourceRootsList)
+    val stateFile = lineStateFile.get().asFile
+    val baseline = readLineState(stateFile)
+    val delta = computeScopedLineDelta(projectPath.get(), baseline, current)
+    val deltaFile = scopedDeltaFile.get().asFile
+
+    deltaFile.parentFile.mkdirs()
+    val json = Json { prettyPrint = prettyPrintJson.get() }
+
+    deltaFile.writeText(json.encodeToString(delta))
+
+    stateFile.parentFile.mkdirs()
+    stateFile.writeText(Json.encodeToString(current))
+
+    logger.lifecycle(renderScopedDeltaSummary(delta))
+  }
+
+  private fun readLineState(file: File): ScopedLineState? {
+    if (!file.exists()) return null
+
+    return try {
+      Json.decodeFromString<ScopedLineState>(file.readText())
+    } catch (e: SerializationException) {
+      logger.warn("KoverGate: scoped line state at $file is malformed, treating as absent: ${e.message}")
+      null
+    }
   }
 }

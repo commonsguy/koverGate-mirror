@@ -310,11 +310,46 @@ Only `uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` entries 
 
 > **Note:** Untracked files (brand-new files not yet staged) are scoped in automatically — every gap line in an untracked, non-gitignored file counts as in scope, no staging required.
 
+### Line-Level Delta Between Scoped Runs
+
+Each scoped run also writes `<module-name>/build/reports/kover/scoped-gap-delta.json`, comparing the in-scope lines with the previous scoped run, and logs a one-line summary. The next run overwrites it, so read it after each run. The baseline is always the previous run, so an unchanged re-run replaces a useful delta with one showing no movement.
+
+```json
+{
+  "module": ":your-module",
+  "baseline": "present",
+  "files": [
+    {
+      "name": "Calculator.kt",
+      "package": "com/example",
+      "sourceChanged": false,
+      "newlyCovered": [12],
+      "stillReported": [18],
+      "changed": [{ "line": 15, "before": { "instructions": "uncovered", "missedBranches": 2, "totalBranches": 2 }, "after": { "instructions": "partiallyCovered", "missedBranches": 1, "totalBranches": 2 } }],
+      "regressed": [],
+      "newlyReported": [],
+      "noLongerReported": []
+    }
+  ]
+}
+```
+
+Read `baseline` first. `"absent"` means there was nothing to compare (first run, a run after `clean`, or an unreadable record), not "no change". `"scopeChanged"` means the merge-base or `--ignore-space-change` differs from the previous run, so lines were not compared. Neither lists any files.
+
+For `"present"`, look at the lists in this order:
+
+- `regressed` first: the line was covered in the previous run and has a gap now. Find out what you changed.
+- `newlyReported`: the line has a gap but was not in the previous run's Kover data, so a test did not break it. Triage it like any other gap, and do not assert a cause.
+- `newlyCovered`, `stillReported` and `changed` show your progress. `changed` has `before` and `after` per line.
+- `noLongerReported`: the line had a gap and is no longer in Kover's data.
+
+`"sourceChanged": true` means the file's content differs from the previous run (or one side could not be hashed), so its lines are not comparable and its lists are empty. Run again without editing that file and it compares normally. Editing only tests does not trigger this.
+
 ## Temporary, Scoped-Only Use
 
 Use this workflow for a one-off pass on a build that does not otherwise use koverGate: add it to one module, find the
 gaps in the lines the branch changed, close the practical ones with tests, then remove the setup so only test changes
-remain. The fields in the report are explained under **Single-Module Usage** and **Scoped Report JSON Shape**.
+remain. The fields in the report are explained under **Single-Module Usage** and **Scoped Report JSON Shape**, and the delta under **Line-Level Delta Between Scoped Runs**.
 
 ### 1. Set up
 
@@ -368,16 +403,17 @@ On the first run, confirm that `scope.mergeBase` is the commit you expect. If th
 on `baseRef`, `resolvedBaseRef` and `mergeBase` under **Scoped Report JSON Shape**. If the branch re-indents existing
 code, add `--ignore-space-change` so those lines stay out of scope.
 
-### 4. Compare runs by line
+### 4. Compare runs with the delta
 
-`scoped-gap-report.json` is overwritten on each run, so copy it somewhere outside `build/` before re-running. Then
-compare the sets of line numbers, not the totals:
+Read `scoped-gap-delta.json` after each run, since the next run overwrites it. See **Line-Level Delta Between Scoped Runs** for how to read it. The first run reports `"baseline": "absent"`, and each later run compares with the one before it.
 
 - Lines move between lists as tests reach them. For example, an `if` that was in `uncoveredLines` can move to
-  `partiallyCoveredLines` and `missedBranchLines` once a test takes one of its arms.
-- A rising count is not by itself a regression. Lines can also appear for the first time once a test reaches nearby
-  code, such as a Compose item-content lambda. Tests did not break such a line: it is a newly visible gap to triage like
-  any other.
+  `partiallyCoveredLines` and `missedBranchLines` once a test takes one of its arms, which the delta lists under
+  `changed`.
+- A rising count is not by itself a regression. Only `regressed` lines were covered before. Lines can also appear for
+  the first time once a test reaches nearby code, such as a Compose item-content lambda. These are `newlyReported`,
+  which tests did not break: triage them like any other gap.
+- If a file shows `sourceChanged`, run again before relying on its lines.
 
 ### 5. Judge residuals against the source
 

@@ -239,6 +239,10 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
         scope.convention(ScopeType.BRANCH.name.lowercase())
         gapReportFile.set(gapReportProvider)
         scopedReportFile.set(project.layout.buildDirectory.file("reports/kover/scoped-gap-report.json"))
+        scopedDeltaFile.set(project.layout.buildDirectory.file("reports/kover/scoped-gap-delta.json"))
+        lineStateFile.set(project.layout.buildDirectory.file("reports/kover/scoped-line-state.json"))
+        xmlReportFile.set(generateTaskProvider.flatMap { it.xmlReportFile })
+        excludePatterns.set(extension.excludePatterns)
         sourceRoots.from(listOf(project.file("src/main/kotlin"), project.file("src/main/java")))
         dependsOn(generateTaskProvider)
         // Git state is not a tracked input, so moving the base ref (and with it the merge-base) would otherwise leave

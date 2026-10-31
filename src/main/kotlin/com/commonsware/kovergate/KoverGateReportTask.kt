@@ -372,7 +372,7 @@ public abstract class KoverGateReportTask : DefaultTask() {
       )
     )
 
-    val parseResult = parseFilteredResult(xmlFile)
+    val parseResult = parseFilteredCoverage(xmlFile, excludePatterns.get())
     val thresholds =
       mapOf(
         CoverageMetric.LINE to minLineCoverage.get(),
@@ -405,13 +405,6 @@ public abstract class KoverGateReportTask : DefaultTask() {
     logger.lifecycle(summary)
 
     emitWarnings(provenance, contentionState.warning)
-  }
-
-  /** Parses [xmlFile] and filters it by [excludePatterns] via [ClassNameExclusionMatcher] and [CoverageAggregator]. */
-  private fun parseFilteredResult(xmlFile: File): ParseResult {
-    val matcher = ClassNameExclusionMatcher(excludePatterns.get())
-
-    return CoverageAggregator.aggregate(XmlReportParser.parse(xmlFile), matcher)
   }
 
   /** Reads and parses [producerStampFile], or returns `null` when no stamp exists on disk. */

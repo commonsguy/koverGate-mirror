@@ -483,4 +483,28 @@ class XmlReportParserTest {
       file.branchLines,
     )
   }
+
+  @Test
+  fun `instrumented lines are those with any instruction, covered or not, sorted`() {
+    val result =
+      parseXml(
+        """
+        <report name="test">
+            <package name="com/example">
+                <sourcefile name="Foo.kt">
+                    <line nr="9" mi="0" ci="4" mb="0" cb="0"/>
+                    <line nr="3" mi="2" ci="0" mb="0" cb="0"/>
+                    <line nr="5" mi="1" ci="1" mb="0" cb="0"/>
+                    <line nr="7" mi="0" ci="0" mb="0" cb="0"/>
+                </sourcefile>
+            </package>
+        </report>
+        """
+          .trimIndent()
+      )
+
+    val file = result.files.single()
+
+    assertEquals(listOf(3, 5, 9), file.instrumentedLines)
+  }
 }

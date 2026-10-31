@@ -16,6 +16,8 @@
 
 package com.commonsware.kovergate
 
+import java.io.File
+
 /**
  * Recomputes a [ParseResult]'s module-level coverage from the classes surviving a [ClassNameExclusionMatcher], so
  * koverGate's verdict reflects its own parse-time exclusions regardless of whether Kover itself filtered the XML it
@@ -68,3 +70,14 @@ internal object CoverageAggregator {
     }
   }
 }
+
+/**
+ * Parses [xmlFile] and filters it by [excludePatterns] via [ClassNameExclusionMatcher] and [CoverageAggregator].
+ *
+ * @param xmlFile the Kover XML report to parse
+ * @param excludePatterns the class-name patterns whose classes are left out, as in
+ *   [CoverageGateExtension.excludePatterns]
+ * @return the parse result, with counters, files and classes reflecting only the classes that are not excluded
+ */
+internal fun parseFilteredCoverage(xmlFile: File, excludePatterns: Set<String>): ParseResult =
+  CoverageAggregator.aggregate(XmlReportParser.parse(xmlFile), ClassNameExclusionMatcher(excludePatterns))

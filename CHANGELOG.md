@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `koverGateScopedReport` now also writes `scoped-gap-delta.json`, which compares the in-scope lines with the previous
+  scoped run: which became covered, are still reported, changed, regressed, were newly reported or are no longer
+  reported. A file whose source changed, or a run with a different merge-base, is flagged instead of compared.
 - The `scope` block of a scoped report now records `baseRef` (the base as configured), `resolvedBaseRef` (the full ref
   name git resolved it to, or `null` for a SHA or an ambiguous name) and `mergeBase` (the full SHA the diff was taken
   from), so a stale or surprising base shows up in the report itself.

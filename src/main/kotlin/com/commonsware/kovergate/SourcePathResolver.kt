@@ -29,8 +29,28 @@ import java.io.File
  * @param gitRoot the git repository root, used to relativize the resolved path
  * @return the git-root-relative path with `/` separators, or `null` if not found
  */
-internal fun resolveGitRelativePath(fileGap: FileGap, sourceRoots: List<File>, gitRoot: File): String? {
-  val relativeWithinRoot = "${fileGap.packageName}/${fileGap.name}"
+internal fun resolveGitRelativePath(fileGap: FileGap, sourceRoots: List<File>, gitRoot: File): String? =
+  resolveGitRelativePath(fileGap.packageName, fileGap.name, sourceRoots, gitRoot)
+
+/**
+ * Resolves a source file to a path relative to the git repository root, matching the path form emitted by `git diff`.
+ *
+ * Combines each source root with the slash-separated package and simple file name, returning the first candidate that
+ * exists on disk. Returns `null` when the file is not found under any source root.
+ *
+ * @param packageName the slash-separated package of the source file
+ * @param name the simple name of the source file
+ * @param sourceRoots the module's source-root directories, in priority order
+ * @param gitRoot the git repository root, used to relativize the resolved path
+ * @return the git-root-relative path with `/` separators, or `null` if not found
+ */
+internal fun resolveGitRelativePath(
+  packageName: String,
+  name: String,
+  sourceRoots: List<File>,
+  gitRoot: File,
+): String? {
+  val relativeWithinRoot = "$packageName/$name"
 
   for (root in sourceRoots) {
     val candidate = File(root, relativeWithinRoot)

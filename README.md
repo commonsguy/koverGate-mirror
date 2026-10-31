@@ -531,6 +531,59 @@ The `scope` block records what the report was filtered with. It appears only on 
 }
 ```
 
+### Line-Level Delta Between Scoped Runs
+
+Each `koverGateScopedReport` run also writes `<module>/build/reports/kover/scoped-gap-delta.json`, which says line by line how the in-scope lines moved since the previous scoped run of that module, and logs a one-line summary. There is no extra task or option, and `scoped-gap-report.json` is unchanged. A root run writes one delta per module and no aggregate.
+
+```json
+{
+  "module": ":your-module",
+  "baseline": "present",
+  "files": [
+    {
+      "name": "Calculator.kt",
+      "package": "com/example",
+      "sourceChanged": false,
+      "newlyCovered": [12],
+      "stillReported": [18],
+      "changed": [
+        {
+          "line": 15,
+          "before": { "instructions": "uncovered", "missedBranches": 2, "totalBranches": 2 },
+          "after": { "instructions": "partiallyCovered", "missedBranches": 1, "totalBranches": 2 }
+        }
+      ],
+      "regressed": [],
+      "newlyReported": [],
+      "noLongerReported": []
+    }
+  ]
+}
+```
+
+Each line list is sorted ascending, and every key is always written:
+
+- `newlyCovered` — the line had a gap and now has none.
+- `stillReported` — the line has a gap in the same state as before.
+- `changed` — the line has a gap in both runs, in a different state. `instructions` is `uncovered`, `partiallyCovered`, or `covered` for a line whose only gap is a missed branch. `missedBranches` and `totalBranches` are 0 when the line has no missed branch.
+- `regressed` — the line was covered in the previous run and now has a gap.
+- `newlyReported` — the line has a gap and was in scope, but was not in the previous run's Kover data. A test did not break it, because it was not covered before either. The report does not say why Kover did not have it.
+- `noLongerReported` — the line had a gap and is no longer in Kover's data.
+
+A file appears only if it has something to report. `files` is sorted by package, then name.
+
+`baseline` is one of three values:
+
+- `"present"` — a previous run was compared.
+- `"absent"` — there was no previous run, or its record was unreadable, and `files` is empty. Do not read this as "no change." The record lives under `build/`, so `clean` resets it.
+- `"scopeChanged"` — the previous run used a different merge-base or a different `--ignore-space-change`, so its line numbers mean something else, and `files` is empty.
+
+A file with `"sourceChanged": true` has different content than in the previous run (compared by SHA-256), or one run could not hash it. Line numbers are not comparable across a source edit, so all of its lists are empty. Run again with no further edit to that file and it is compared normally. Test-only changes do not affect this, because only files in the diff are checked.
+
+The baseline is the previous run, not a pinned one, so re-running with no changes replaces a useful delta with one showing no movement. Read the delta after each run.
+
+The delta is built from a state file, `scoped-line-state.json`, in the same directory. Its format is internal and may change.
+
 ## Report Provenance & Freshness
 
 Every gap report records **where its numbers came from**, so a surprising verdict can be diagnosed at a glance instead of by trial and error.
@@ -748,11 +801,11 @@ Every run of `koverGateGenerateReport` rotates its just-written `gap-report.json
 
 `baseline` is `"absent"` — never all-zeros — when there is nothing to compare against (the first build, or any build immediately after `clean`, since the baseline lives in `build/` alongside every other koverGate output). Treat `"absent"` as "no answer available," not as "no change." `metrics` and `files` are both empty in that case.
 
-`files` lists only files whose counts moved; a file with no change at all is omitted, and a file that newly appeared or fully closed is compared against all-zero counts on the missing side. `status` is `"worsened"` or `"improved"`, judged solely by the change in total missed instructions (`missedInstructionsColdDelta + missedInstructionsResidualDelta`) — a file whose instruction sum is unchanged but whose line counts shifted (e.g. from an unrelated structural edit) is classified `"improved"`. Deltas are file-level counts only, never line numbers: a structural edit shifts every later line number in a file, so comparing line-number sets would report the whole file as simultaneously newly-covered and newly-uncovered.
+`files` lists only files whose counts moved; a file with no change at all is omitted, and a file that newly appeared or fully closed is compared against all-zero counts on the missing side. `status` is `"worsened"` or `"improved"`, judged solely by the change in total missed instructions (`missedInstructionsColdDelta + missedInstructionsResidualDelta`) — a file whose instruction sum is unchanged but whose line counts shifted (e.g. from an unrelated structural edit) is classified `"improved"`. Deltas are file-level counts only, never line numbers: a structural edit shifts every later line number in a file, so comparing line-number sets would report the whole file as simultaneously newly-covered and newly-uncovered. For line-level movement within a branch's changed lines, see `scoped-gap-delta.json` under **Scoped Gap Report (Changed Lines)**: it compares only when the scope and the file's content are unchanged, and flags a file whose source changed instead of comparing it.
 
 Each metric also carries `headroomDelta` (the change in headroom, `current - baseline`) and `headroom` (the current build's headroom) — both `null` when either side's headroom is `null` (zero total on that side; `headroom` alone is `null` only when the *current* side is zero-total). `headroomDelta` is recomputed from each side's `covered`/`total`/`threshold`, not read from a stored field, so it works even against a baseline written by an older KoverGate. Two things to know before reading it: if `threshold` changed between the two builds, `headroomDelta` conflates that change with the coverage change — headroom is defined relative to whichever threshold was in force, so this is honest but easy to misread against `coveredDelta`; and a metric that gained instrumented units can lose headroom even while `coveredDelta` is positive, since the required covered count rises with `total`. The console summary shows the same movement inline, e.g. `INSTRUCTION: -0.1%  (headroom 9 → 1)`, or `(headroom 9, unchanged)` when `headroomDelta` is zero.
 
-`koverGateDelta` never fails the build — it is a diagnostic alongside `koverGateBump` and `koverGateDoctor`, not a gate. It also never checks out or reads git; if you need "did I cause this regression relative to `main`," compare `koverGateScopedReport`'s output against your own judgment of the diff, since answering that question precisely would require rebuilding `main`'s coverage from scratch.
+`koverGateDelta` never fails the build — it is a diagnostic alongside `koverGateBump` and `koverGateDoctor`, not a gate. It also never checks out or reads git; if you need "did I cause this regression relative to `main`," read `koverGateScopedReport`'s output, which covers only the lines your branch changed, against your own judgment of the diff, since answering that question precisely would require rebuilding `main`'s coverage from scratch.
 
 ## Cross-Module Coverage Attribution
 
