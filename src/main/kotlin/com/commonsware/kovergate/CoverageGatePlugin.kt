@@ -241,6 +241,9 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
         scopedReportFile.set(project.layout.buildDirectory.file("reports/kover/scoped-gap-report.json"))
         sourceRoots.from(listOf(project.file("src/main/kotlin"), project.file("src/main/java")))
         dependsOn(generateTaskProvider)
+        // Git state is not a tracked input, so moving the base ref (and with it the merge-base) would otherwise leave
+        // a stale scoped report in place. Always re-run this cheap filtering step.
+        outputs.upToDateWhen { false }
       }
 
     scopedTaskProvider.configure {

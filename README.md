@@ -417,6 +417,8 @@ The `koverGateScopedReport` task filters the gap report to only the lines **chan
 
 > **Note:** Untracked, non-gitignored files are included in full — every gap line counts as in scope, since there is no prior committed version to diff against. Add a file to `.gitignore` if you need it excluded.
 
+> **Note:** The base is whatever your local ref points to. A stale local `main` gives an old merge-base, and that can bring other people's already-merged changes into scope. Check `scope.mergeBase` in the report, and after fetching, pass `--base=origin/main` (or `-PkoverGateBase=origin/main`).
+
 ### Running It
 
 **Single module** (base ref defaults to `main`):
@@ -463,11 +465,23 @@ This runs every submodule's `koverGateScopedReport` task and writes an aggregate
       "partiallyCoveredLines": [18]
     }
   ],
-  "scope": { "type": "branch", "ignoreSpaceChange": false }
+  "scope": {
+    "type": "branch",
+    "ignoreSpaceChange": false,
+    "baseRef": "main",
+    "resolvedBaseRef": "refs/heads/main",
+    "mergeBase": "c01e37a89407b39839ddf3de5956a39d5c6e4406"
+  }
 }
 ```
 
-The `scope` block records the settings the report was filtered with: the scope `type`, and whether `ignoreSpaceChange` was in effect. It appears only on scoped reports, never in `gap-report.json`.
+The `scope` block records what the report was filtered with. It appears only on scoped reports, never in `gap-report.json`.
+
+- `type` — the scope filter.
+- `ignoreSpaceChange` — whether whitespace-amount changes were left out.
+- `baseRef` — the base exactly as configured (`--base`, `-PkoverGateBase`, or the `main` default).
+- `resolvedBaseRef` — the full ref name git resolved it to, such as `refs/heads/main`, `refs/remotes/origin/main` or `refs/tags/v1`. It is `null` when the base has no single ref name: a commit SHA, `HEAD~1`, or a name that is both a branch and a tag.
+- `mergeBase` — the full SHA of the merge-base of the base and `HEAD`, which is the commit the diff was taken from.
 
 `uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` are all filtered down to the changed-line subset the same way — a partially covered line on its own is enough to keep a file in scope and flip `passed` to `false`. `missedInstructionsCold`, `missedInstructionsResidual`, `gapKind`, and `dominantGapKind` are all absent here: the scoped filter narrows `gap-report.json`'s existing line lists to the changed subset, but it has no access to the per-line instruction counts needed to recompute the sums for that subset, so a `gapKind` derived from the filtered result would misrepresent the file's real gap. All four fields are left unset rather than publish a number or a label that no longer matches the filtered lines.
 
@@ -485,7 +499,13 @@ The `scope` block records the settings the report was filtered with: the scope `
       "passed": true,
       "metrics": {},
       "files": [],
-      "scope": { "type": "branch", "ignoreSpaceChange": false }
+      "scope": {
+        "type": "branch",
+        "ignoreSpaceChange": false,
+        "baseRef": "main",
+        "resolvedBaseRef": "refs/heads/main",
+        "mergeBase": "c01e37a89407b39839ddf3de5956a39d5c6e4406"
+      }
     },
     {
       "module": ":app",
@@ -499,7 +519,13 @@ The `scope` block records the settings the report was filtered with: the scope `
           "missedBranchLines": []
         }
       ],
-      "scope": { "type": "branch", "ignoreSpaceChange": false }
+      "scope": {
+        "type": "branch",
+        "ignoreSpaceChange": false,
+        "baseRef": "main",
+        "resolvedBaseRef": "refs/heads/main",
+        "mergeBase": "c01e37a89407b39839ddf3de5956a39d5c6e4406"
+      }
     }
   ]
 }

@@ -181,9 +181,21 @@ public data class SourceProvenance(
 /**
  * The settings a scoped [GapReport] was filtered with.
  *
- * Neither property has a default, so both are always written to the JSON, including an `ignoreSpaceChange` of `false`.
+ * No property has a default, so all are always written to the JSON, including an `ignoreSpaceChange` of `false` and a
+ * [resolvedBaseRef] of `null`.
  *
  * @param type the name of the scope filter, lowercase (e.g., `"branch"`)
  * @param ignoreSpaceChange true if lines whose only change was the amount of whitespace were left out of the scope
+ * @param baseRef the base ref the diff was taken against, exactly as configured (e.g., `"main"` or `"origin/main"`)
+ * @param resolvedBaseRef the full ref name git resolved [baseRef] to (e.g., `"refs/heads/main"`), or null when it has
+ *   no single ref name (a commit SHA, `HEAD~1`, or a name that is ambiguous between a branch and a tag)
+ * @param mergeBase the full SHA of the merge-base of [baseRef] and `HEAD`, which is the commit the diff was taken from
  */
-@Serializable public data class ScopeProvenance(val type: String, val ignoreSpaceChange: Boolean)
+@Serializable
+public data class ScopeProvenance(
+  val type: String,
+  val ignoreSpaceChange: Boolean,
+  val baseRef: String,
+  val resolvedBaseRef: String?,
+  val mergeBase: String,
+)

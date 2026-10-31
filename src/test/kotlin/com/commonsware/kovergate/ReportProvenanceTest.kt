@@ -142,12 +142,35 @@ class ReportProvenanceTest {
         passed = true,
         metrics = emptyMap(),
         files = emptyList(),
-        scope = ScopeProvenance("branch", false),
+        scope = ScopeProvenance("branch", false, "main", "refs/heads/main", "abc123"),
       )
 
     val json = Json.encodeToString(report)
 
-    assertTrue(json.contains(""""scope":{"type":"branch","ignoreSpaceChange":false}"""), "Got: $json")
+    assertTrue(
+      json.contains(
+        """"scope":{"type":"branch","ignoreSpaceChange":false,"baseRef":"main",""" +
+          """"resolvedBaseRef":"refs/heads/main","mergeBase":"abc123"}"""
+      ),
+      "Got: $json",
+    )
+    assertEquals(report, Json.decodeFromString<GapReport>(json))
+  }
+
+  @Test
+  fun `GapReport writes a null resolvedBaseRef as an explicit null`() {
+    val report =
+      GapReport(
+        module = ":m",
+        passed = true,
+        metrics = emptyMap(),
+        files = emptyList(),
+        scope = ScopeProvenance("branch", false, "abc123", null, "abc123"),
+      )
+
+    val json = Json.encodeToString(report)
+
+    assertTrue(json.contains(""""resolvedBaseRef":null"""), "Got: $json")
     assertEquals(report, Json.decodeFromString<GapReport>(json))
   }
 

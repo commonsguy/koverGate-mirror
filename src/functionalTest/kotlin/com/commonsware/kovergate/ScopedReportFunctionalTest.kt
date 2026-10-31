@@ -687,6 +687,9 @@ class ScopedReportFunctionalTest {
     assertEquals(1, moduleB?.files?.size, "Module :b should have one file with gaps")
 
     // Each module entry carries the scope block
-    assertTrue(aggregate.modules.all { it.scope != null }, "All module reports should record their scope")
+    assertTrue(
+      aggregate.modules.all { it.scope?.mergeBase?.isNotBlank() == true },
+      "All module reports should record their scope with a merge-base",
+    )
   }
 }

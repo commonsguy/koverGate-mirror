@@ -27,16 +27,22 @@ import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.process.ExecOperations
 
 /**
- * Parsed result of inspecting branch changes: the git root, the changed lines per file, and untracked file paths.
+ * Parsed result of inspecting branch changes: the git root, the changed lines per file, untracked file paths, and what
+ * the base ref resolved to.
  *
  * @param gitRoot the root directory of the git repository
  * @param changedLinesByPath map from git-root-relative path to the set of lines changed on the branch
  * @param untrackedPaths git-root-relative paths of files that are untracked (never `git add`-ed) and not gitignored
+ * @param mergeBase the full SHA of the merge-base of the base ref and `HEAD`
+ * @param resolvedBaseRef the full ref name the base ref resolved to (`git rev-parse --symbolic-full-name`), or null
+ *   when git gives it no single ref name (a commit SHA, `HEAD~1`, or an ambiguous name)
  */
 public data class GitDiffResult(
   val gitRoot: File,
   val changedLinesByPath: Map<String, Set<Int>>,
   val untrackedPaths: Set<String>,
+  val mergeBase: String,
+  val resolvedBaseRef: String?,
 )
 
 /**
@@ -54,10 +60,10 @@ internal fun buildDiffArgs(mergeBase: String, ignoreSpaceChange: Boolean): List<
  * A configuration-cache-safe [ValueSource] that reads the lines changed on the current branch relative to a base ref,
  * plus the repository's untracked, non-gitignored file paths.
  *
- * Runs `git rev-parse --show-toplevel`, `git merge-base <baseRef> HEAD`, `git diff --unified=0 <mergeBase>` (diffs the
- * working tree, so uncommitted changes are included; with `--ignore-space-change` when requested), and `git ls-files
- * --others --exclude-standard --full-name` in the project directory, then delegates to [parseUnifiedDiff] for the diff
- * output.
+ * Runs `git rev-parse --show-toplevel`, `git merge-base <baseRef> HEAD`, `git rev-parse --symbolic-full-name
+ * <baseRef>`, `git diff --unified=0 <mergeBase>` (diffs the working tree, so uncommitted changes are included; with
+ * `--ignore-space-change` when requested), and `git ls-files --others --exclude-standard --full-name` in the project
+ * directory, then delegates to [parseUnifiedDiff] for the diff output.
  */
 internal abstract class GitDiffValueSource @Inject constructor(private val execOperations: ExecOperations) :
   ValueSource<GitDiffResult, GitDiffValueSource.Params> {
@@ -79,6 +85,8 @@ internal abstract class GitDiffValueSource @Inject constructor(private val execO
     val base = parameters.baseRef.get()
     val gitRoot = File(runGit(projectDir, listOf("rev-parse", "--show-toplevel")).trim())
     val mergeBase = runGit(projectDir, listOf("merge-base", base, "HEAD")).trim()
+    // Empty output (a SHA, HEAD~1, or an ambiguous name) means git has no single ref name for the base.
+    val resolvedBaseRef = runGit(projectDir, listOf("rev-parse", "--symbolic-full-name", base)).trim().ifEmpty { null }
     // Diff the working tree (no HEAD) so uncommitted changes are included and line numbers match the compiled source.
     val diff = runGit(projectDir, buildDiffArgs(mergeBase, parameters.ignoreSpaceChange.get()))
     // --full-name forces repo-root-relative output so paths match parseUnifiedDiff's form even when run from a
@@ -86,7 +94,7 @@ internal abstract class GitDiffValueSource @Inject constructor(private val execO
     val untrackedOutput = runGit(projectDir, listOf("ls-files", "--others", "--exclude-standard", "--full-name"))
     val untrackedPaths = untrackedOutput.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-    return GitDiffResult(gitRoot, parseUnifiedDiff(diff), untrackedPaths)
+    return GitDiffResult(gitRoot, parseUnifiedDiff(diff), untrackedPaths, mergeBase, resolvedBaseRef)
   }
 
   private fun runGit(workingDir: File, args: List<String>): String {

@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The `scope` block of a scoped report now records `baseRef` (the base as configured), `resolvedBaseRef` (the full ref
+  name git resolved it to, or `null` for a SHA or an ambiguous name) and `mergeBase` (the full SHA the diff was taken
+  from), so a stale or surprising base shows up in the report itself.
+
 ### Fixed
 
+- `koverGateScopedReport` no longer stays `UP-TO-DATE` with an out-of-date report when the merge-base moves without any
+  source change, such as after fetching and moving the base ref. It now always re-runs.
 - Sibling subprojects that load koverGate in different classloaders, such as one that also applies
   `kotlin("plugin.serialization")` while another does not, no longer fail their Kover XML task with
   `KoverFreshnessService$Inject_ cannot be cast to ... KoverFreshnessService`. Each classloader now has its own

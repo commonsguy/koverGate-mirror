@@ -86,8 +86,9 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
   /**
    * The git diff result: git root and changed lines per file.
    *
-   * Set by the plugin from a `ValueSource` to ensure configuration-cache safety. Marked `@Internal` because the
-   * `ValueSource` itself defines cache behavior, not the task property.
+   * Set by the plugin from a `ValueSource` to ensure configuration-cache safety. Marked `@Internal` because it is not a
+   * tracked input, so Gradle cannot tell when it changes (for example, when the base ref moves); the plugin therefore
+   * marks the task as never up to date.
    */
   @get:Internal public abstract val gitDiff: Property<GitDiffResult>
 
@@ -154,8 +155,15 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
           )
       }
 
-    val scoped =
-      filter.apply(fullReport).copy(scope = ScopeProvenance(scope.get().lowercase(), ignoreSpaceChange.get()))
+    val provenance =
+      ScopeProvenance(
+        type = scope.get().lowercase(),
+        ignoreSpaceChange = ignoreSpaceChange.get(),
+        baseRef = baseRef.get(),
+        resolvedBaseRef = gitDiff.get().resolvedBaseRef,
+        mergeBase = gitDiff.get().mergeBase,
+      )
+    val scoped = filter.apply(fullReport).copy(scope = provenance)
 
     // Write scoped report JSON
     val scopedFile = scopedReportFile.get().asFile

@@ -286,11 +286,24 @@ Use `-PkoverGateBase=<ref>` (not `--base`) for multi-module runs — `--base` is
       "partiallyCoveredLines": [18]
     }
   ],
-  "scope": { "type": "branch", "ignoreSpaceChange": false }
+  "scope": {
+    "type": "branch",
+    "ignoreSpaceChange": false,
+    "baseRef": "main",
+    "resolvedBaseRef": "refs/heads/main",
+    "mergeBase": "c01e37a89407b39839ddf3de5956a39d5c6e4406"
+  }
 }
 ```
 
-The `scope` block records the settings the report was filtered with (`type`, and whether `ignoreSpaceChange` was in effect); it appears only on scoped reports.
+The `scope` block records what the report was filtered with; it appears only on scoped reports:
+
+- `type` and `ignoreSpaceChange` — the scope filter, and whether whitespace-amount changes were left out.
+- `baseRef` — the base exactly as configured.
+- `resolvedBaseRef` — the full ref name git resolved it to (such as `refs/heads/main`), or `null` for a commit SHA, `HEAD~1`, or a name that is both a branch and a tag.
+- `mergeBase` — the full SHA of the commit the diff was taken from.
+
+If the in-scope results look too broad (lines you did not touch) or too narrow, check `baseRef`, `resolvedBaseRef` and `mergeBase` first. A stale local `main` gives an old merge-base, and `resolvedBaseRef` may show that the name meant a different ref than you expected. After fetching, re-run with `--base=origin/main` (single module) or `-PkoverGateBase=origin/main` (multi-module).
 
 Only `uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` entries that fall on a changed line appear — a partially covered line on its own is enough to keep a file in the scoped report. Lines that were already uncovered (or partially covered) before your branch are excluded. `missedInstructionsCold`, `missedInstructionsResidual`, `gapKind`, and `dominantGapKind` are all absent here — the scoped filter cannot recompute the instruction counts for a filtered subset of lines, so a `gapKind` computed from the filtered result would misrepresent the file's real gap.
 

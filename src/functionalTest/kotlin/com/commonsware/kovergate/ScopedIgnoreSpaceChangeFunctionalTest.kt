@@ -159,8 +159,10 @@ class ScopedIgnoreSpaceChangeFunctionalTest {
 
     val keeping = readScopedReport().scope
 
-    assertEquals(ScopeProvenance("branch", true), ignoring)
-    assertEquals(ScopeProvenance("branch", false), keeping)
+    assertEquals("branch", ignoring?.type)
+    assertEquals(true, ignoring?.ignoreSpaceChange)
+    assertEquals("branch", keeping?.type)
+    assertEquals(false, keeping?.ignoreSpaceChange)
   }
 
   @Test
