@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `scope` block of a scoped report now records `baseRef` (the base as configured), `resolvedBaseRef` (the full ref
   name git resolved it to, or `null` for a SHA or an ambiguous name) and `mergeBase` (the full SHA the diff was taken
   from), so a stale or surprising base shows up in the report itself.
+- The agent skill now covers a temporary, scoped-only pass on a build that does not otherwise use koverGate, from setup
+  through judging gaps to removing the setup.
+
+### Changed
+
+- The skill and README no longer treat `fullyInstructionCovered: true` as a near-certain sign of a synthetic branch arm.
+  An `if` with no `else` shows it too and is a real gap.
 
 ### Fixed
 

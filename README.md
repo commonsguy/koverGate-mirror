@@ -313,7 +313,7 @@ The report is written to `<module>/build/reports/kover/gap-report.json` on every
       "name": "Foo.kt",
       "package": "com/example",
       "uncoveredLines": [42, 57],
-      "missedBranchLines": [{ "line": 42, "missed": 1, "total": 2, "fullyInstructionCovered": false }],
+      "missedBranchLines": [{ "line": 42, "missed": 1, "total": 2 }],
       "partiallyCoveredLines": [88],
       "missedInstructionsCold": 61,
       "missedInstructionsResidual": 8,
@@ -335,7 +335,7 @@ The report is written to `<module>/build/reports/kover/gap-report.json` on every
 }
 ```
 
-`uncoveredLines` lists only lines with **zero** covered instructions — genuinely never executed. A line that is partially covered (some instructions covered, some missed) appears in `partiallyCoveredLines` instead; its residual is frequently synthetic duplicate bytecode (inlined lambdas, coroutine state machines) that no ordinary test can close. On each `missedBranchLines` entry, `fullyInstructionCovered: true` flags a line whose instructions are all covered and only a branch arm is missed — usually a synthetic or unreachable arm.
+`uncoveredLines` lists only lines with **zero** covered instructions — genuinely never executed. A line that is partially covered (some instructions covered, some missed) appears in `partiallyCoveredLines` instead; its residual is frequently synthetic duplicate bytecode (inlined lambdas, coroutine state machines) that no ordinary test can close. On each `missedBranchLines` entry, `fullyInstructionCovered: true` flags a line whose instructions are all covered and only a branch arm is missed. That often means a synthetic or unreachable arm, but an `if` with no `else` shows it too and is a real gap, so try the input first. The key is absent when false.
 
 `files` arrives ordered by missed-instruction leverage, most first: `missedInstructionsCold` (summed over `uncoveredLines`) descending, then `missedInstructionsResidual` (summed over `partiallyCoveredLines`) descending, then file name ascending. Closing a 43-instruction gap is worth more than closing a 1-instruction one, and this ordering surfaces that without requiring you to sum the line lists yourself. A file whose only gap is missed branch arms on otherwise fully-covered lines has both counts at `0` and renders as `[branch arms only]` in the console instead of a misleading `[0 cold]`. Treat the counts as a proxy for leverage, not a measure of it: they are bytecode instruction counts, not developer effort, and a single Kotlin line carrying an inlined lambda or a coroutine state machine can outweigh ten plain statements.
 
@@ -840,6 +840,8 @@ works even under the Gradle configuration cache and even when the report comes f
 koverGate ships with a ready-made skill that tells AI coding agents how to run the coverage gate, read the JSON report, and write targeted tests to close the gaps.
 
 The skill is at [`skills/kover-gate-report/SKILL.md`](skills/kover-gate-report/SKILL.md) in this repository.
+
+The skill also covers a temporary, scoped-only pass on a build that does not otherwise use koverGate. For a project that should stay unchanged, install the skill in your agent's user-level skills directory (for Claude Code, `~/.claude/skills/`) instead of in the project.
 
 ### Adding the Skill to Claude Code
 

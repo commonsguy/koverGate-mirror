@@ -1,11 +1,12 @@
 ---
 name: kover-gate-report
-description: Run KoverGate coverage gate and fix coverage gaps after writing or modifying tests
+description: Run KoverGate coverage gate and fix coverage gaps after writing or modifying tests, or check only the lines a branch changed, including temporarily on a build that does not use koverGate
 ---
 
 # koverGate Report Skill
 
-After writing or modifying tests in a module, check coverage gaps and close them.
+After writing or modifying tests in a module, check coverage gaps and close them. For a one-off pass on a build that
+does not otherwise use koverGate, see **Temporary, Scoped-Only Use**.
 
 ## Single-Module Usage
 
@@ -29,7 +30,7 @@ After writing or modifying tests in a module, check coverage gaps and close them
    - If `"passed": false` — examine the `files` array, which arrives ordered by missed-instruction leverage (most missed instructions first), so work it top-down. Each entry lists:
      - `uncoveredLines`: line numbers with **zero** covered instructions (`ci == 0`) — genuinely never executed; write tests for these
      - `partiallyCoveredLines`: line numbers with both covered and missed instructions (`ci > 0 && mi > 0`) — mostly exercised; the residual is frequently synthetic duplicate bytecode (inlined lambdas, coroutine state machines) that no ordinary test can close. Verify against the source before writing tests
-     - `missedBranchLines`: per-line `{ line, missed, total, fullyInstructionCovered }` objects for lines with partial branch coverage (`mb > 0`). A `missed`/`total` of `1/2` often marks an unreachable arm (refactor or accept); `2/2` is a genuinely untested branch (write a test). `fullyInstructionCovered: true` means every instruction on the line is covered and only a branch arm is missed — a strong hint the arm is synthetic or unreachable
+     - `missedBranchLines`: per-line `{ line, missed, total, fullyInstructionCovered }` objects for lines with partial branch coverage (`mb > 0`). A `missed`/`total` of `1/2` often marks an unreachable arm (refactor or accept); `2/2` is a genuinely untested branch (write a test). `fullyInstructionCovered: true` means every instruction on the line is covered and only a branch arm is missed — a hint the arm may be synthetic or unreachable, but an `if` with no `else` shows it too and is a real gap, so try the input first. An absent `fullyInstructionCovered` means false
      - `missedInstructionsCold`: missed instructions summed over `uncoveredLines`; `missedInstructionsResidual`: missed instructions summed over `partiallyCoveredLines`. These drive the ordering above — a higher `missedInstructionsCold` means more leverage in closing that file's cold gaps. Treat them as a proxy, not a measure: they count bytecode instructions, not effort, so one line with an inlined lambda can outweigh ten plain statements
      - `gapKind`: `cold`, `residual`, `mixed`, or `branchArmsOnly` — the structural shape of the file's gap, derived from which of `uncoveredLines` and `partiallyCoveredLines` are non-empty. Branch on this first. `dominantGapKind` (`cold` or `residual`) names whichever instruction bucket is larger, and is absent when the two are equal (including both-zero) — treat its absence as "no bucket dominates," not as an error. A `gapKind` of `residual` is not a signal to skip the file: residual instructions still count toward the coverage metrics, so verify against the source and write a test if the gap is real
 
@@ -308,6 +309,107 @@ If the in-scope results look too broad (lines you did not touch) or too narrow, 
 Only `uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` entries that fall on a changed line appear — a partially covered line on its own is enough to keep a file in the scoped report. Lines that were already uncovered (or partially covered) before your branch are excluded. `missedInstructionsCold`, `missedInstructionsResidual`, `gapKind`, and `dominantGapKind` are all absent here — the scoped filter cannot recompute the instruction counts for a filtered subset of lines, so a `gapKind` computed from the filtered result would misrepresent the file's real gap.
 
 > **Note:** Untracked files (brand-new files not yet staged) are scoped in automatically — every gap line in an untracked, non-gitignored file counts as in scope, no staging required.
+
+## Temporary, Scoped-Only Use
+
+Use this workflow for a one-off pass on a build that does not otherwise use koverGate: add it to one module, find the
+gaps in the lines the branch changed, close the practical ones with tests, then remove the setup so only test changes
+remain. The fields in the report are explained under **Single-Module Usage** and **Scoped Report JSON Shape**.
+
+### 1. Set up
+
+Before editing anything, run `git status` and note what the base ref should be. Any uncommitted changes already there
+are the user's, and they must survive the cleanup in step 7.
+
+Add the two plugins to the target module's `build.gradle.kts`:
+
+```kotlin
+plugins {
+    id("org.jetbrains.kotlinx.kover") version "0.9.11"
+    id("com.commonsware.kovergate") version "0.8.1"
+}
+```
+
+Do not set thresholds. They have no effect on the scoped report.
+
+On Android, also choose one variant (this needs koverGate 0.8.0 or later). Without it, the total `koverXmlReport` runs
+every variant's unit tests, which can double the run time:
+
+```kotlin
+koverGate {
+    xmlReportTask.set("koverXmlReportDebug")
+}
+```
+
+koverGate is on both the Gradle Plugin Portal and Maven Central. If it will not resolve in a restricted build, adding
+`mavenCentral()` to `pluginManagement { repositories { } }` in `settings.gradle.kts` may be enough. That is one more
+edit to reverse in step 7.
+
+### 2. Run only the scoped report
+
+```bash
+git fetch origin
+./gradlew :<module-name>:koverGateScopedReport --base=origin/main
+```
+
+Then read `<module-name>/build/reports/kover/scoped-gap-report.json`.
+
+Never run `koverGateReport` or `koverGateBump`, because this pass does not adopt a threshold. The scoped report does not
+fail the build on gaps.
+
+Each run executes the module's tests, which can take minutes on a large module, so write several tests between runs.
+
+### 3. Check the base
+
+The diff is taken from the merge-base of the base ref and `HEAD`, not from the tip of the base ref, and it includes
+uncommitted changes and untracked files.
+
+On the first run, confirm that `scope.mergeBase` is the commit you expect. If the results look wrong, see the guidance
+on `baseRef`, `resolvedBaseRef` and `mergeBase` under **Scoped Report JSON Shape**. If the branch re-indents existing
+code, add `--ignore-space-change` so those lines stay out of scope.
+
+### 4. Compare runs by line
+
+`scoped-gap-report.json` is overwritten on each run, so copy it somewhere outside `build/` before re-running. Then
+compare the sets of line numbers, not the totals:
+
+- Lines move between lists as tests reach them. For example, an `if` that was in `uncoveredLines` can move to
+  `partiallyCoveredLines` and `missedBranchLines` once a test takes one of its arms.
+- A rising count is not by itself a regression. Lines can also appear for the first time once a test reaches nearby
+  code, such as a Compose item-content lambda. Tests did not break such a line: it is a newly visible gap to triage like
+  any other.
+
+### 5. Judge residuals against the source
+
+Read the source line before deciding a gap is synthetic:
+
+- **A `@Composable` function's signature line, partially covered with some branches missed** (such as `3/6`), is
+  probably the Compose compiler's `$changed`/`$default` skipping logic. Treat it as synthetic if a test calls the
+  composable and the lines in its body are covered. `fullyInstructionCovered` will not flag these, because the line also
+  has missed instructions.
+- **The same signature line in `uncoveredLines`** means the composable was never called. That is a real gap.
+- **An `if` with no `else`** can report `1/2` with `fullyInstructionCovered: true`, because the false arm has no
+  instructions of its own. A test that takes the false arm closes it.
+- **A `?:` or `?.` reporting `1/2`** is a real untested null case if the value can be null, so try the null input before
+  calling it an artifact.
+
+### 6. Stop on dispositions, not on `passed`
+
+The scoped report has no way to accept a gap, and synthetic residuals can keep `passed` at `false` however good the
+tests are. So for this workflow, ignore "repeat until `passed: true`". Stop when every remaining line has a recorded
+disposition, such as `covered`, `synthetic` or `not practical`, and report those dispositions to the user.
+
+### 7. Remove the setup
+
+1. Reverse each edit: the plugins, any `koverGate {}` block, and any settings or version catalog change. If a file also
+   holds other uncommitted work, remove only your lines. Do not run a blanket `git checkout` on it.
+2. For each build file you edited that had no other uncommitted work, confirm that `git diff HEAD -- <file>` shows
+   nothing. For one that did, confirm the diff shows only that work.
+3. Search those files for `kover` and confirm that nothing matches.
+4. Run `git status`. Apart from the changes noted in step 1, it should show only test changes, since the reports live
+   under `build/`.
+
+Do not leave any of the temporary edits in a commit.
 
 ## Notes
 
