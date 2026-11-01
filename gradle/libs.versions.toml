@@ -4,7 +4,7 @@ detektifier = "0.2.0"
 dokka = "2.2.0"
 junit = "5.14.4"
 junit-platform = "1.14.4"
-kotlinx-serialization = "1.11.0"
+kotlinx-serialization = "1.12.0"
 kover = "0.9.11"
 # @pin
 # @keep lowest Kover version KoverGate supports; tested by functionalTestKoverMatrix
@@ -13,7 +13,7 @@ kovergate = "0.8.1"
 ktfmt-gradle = "0.27.0"
 sort-dependencies = "0.21.0"
 vanniktech-maven-publish = "0.37.0"
-version-catalog-update = "1.1.1"
+version-catalog-update = "1.1.2"
 
 [libraries]
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
@@ -28,7 +28,7 @@ dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
 dokka-javadoc = { id = "org.jetbrains.dokka-javadoc", version.ref = "dokka" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 ktfmt-gradle = { id = "com.ncorti.ktfmt.gradle", version.ref = "ktfmt-gradle" }
-plugin-publish = { id = "com.gradle.plugin-publish", version = "2.1.1" }
+plugin-publish = { id = "com.gradle.plugin-publish", version = "2.2.1" }
 sort-dependencies = { id = "com.squareup.sort-dependencies", version.ref = "sort-dependencies" }
 vanniktech-maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "vanniktech-maven-publish" }
 version-catalog-update = { id = "nl.littlerobots.version-catalog-update", version.ref = "version-catalog-update" }

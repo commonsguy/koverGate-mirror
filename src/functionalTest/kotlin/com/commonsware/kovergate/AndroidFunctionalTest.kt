@@ -25,15 +25,29 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 
 /**
  * Covers `xmlReportTask` naming one of Kover's Android variant tasks, which Kover registers after koverGate's own
- * `afterEvaluate` has run. Skipped when no Android SDK can be found.
+ * `afterEvaluate` has run, on both AGP 8.13.2 and AGP 9.5.0. Skipped when no Android SDK can be found.
  */
 @Suppress("FunctionNaming", "MagicNumber")
 class AndroidFunctionalTest {
+
+  /**
+   * An Android Gradle Plugin line to test against.
+   *
+   * @property agpVersion the `com.android.library` version the fixture applies
+   * @property kotlinAndroidVersion the `org.jetbrains.kotlin.android` version, or `null` when the AGP version has
+   *   built-in Kotlin and the fixture applies no Kotlin plugin
+   * @property gradleVersion the Gradle version the fixture runs on, or `null` to use the build's own Gradle
+   */
+  enum class AndroidToolchain(val agpVersion: String, val kotlinAndroidVersion: String?, val gradleVersion: String?) {
+    AGP_8("8.13.2", "2.2.21", "9.5.0"),
+    AGP_9("9.5.0", null, null),
+  }
 
   @TempDir lateinit var projectDir: File
 
@@ -50,17 +64,20 @@ class AndroidFunctionalTest {
     return candidates.map { File(it) }.firstOrNull { it.isDirectory }
   }
 
-  private fun writeAndroidProject(xmlReportTask: String) {
+  private fun writeAndroidProject(toolchain: AndroidToolchain, xmlReportTask: String) {
     val sdk = findAndroidSdk()
 
     assumeTrue(sdk != null, "No Android SDK found (ANDROID_HOME, ANDROID_SDK_ROOT, or the default location)")
 
     File(projectDir, "local.properties").writeText("sdk.dir=${sdk?.absolutePath}\n")
-    writeAndroidBuildFiles(xmlReportTask)
+    writeAndroidBuildFiles(toolchain, xmlReportTask)
     writeAndroidSources()
   }
 
-  private fun writeAndroidBuildFiles(xmlReportTask: String) {
+  private fun writeAndroidBuildFiles(toolchain: AndroidToolchain, xmlReportTask: String) {
+    val kotlinPlugin =
+      toolchain.kotlinAndroidVersion?.let { "id(\"org.jetbrains.kotlin.android\") version \"$it\"" }.orEmpty()
+
     File(projectDir, "settings.gradle.kts")
       .writeText(
         """
@@ -85,8 +102,8 @@ class AndroidFunctionalTest {
       .writeText(
         """
         plugins {
-            id("com.android.library") version "8.13.2"
-            id("org.jetbrains.kotlin.android") version "2.2.21"
+            id("com.android.library") version "${toolchain.agpVersion}"
+            $kotlinPlugin
             id("org.jetbrains.kotlinx.kover") version "$TEST_KOVER_VERSION"
             id("com.commonsware.kovergate")
         }
@@ -141,20 +158,23 @@ class AndroidFunctionalTest {
       )
   }
 
-  private fun runner(vararg args: String): GradleRunner =
-    GradleRunner.create().withProjectDir(projectDir).withArguments(*args, "--stacktrace").withPluginClasspath()
+  private fun runner(toolchain: AndroidToolchain, vararg args: String): GradleRunner =
+    GradleRunner.create().withProjectDir(projectDir).withArguments(*args, "--stacktrace").withPluginClasspath().apply {
+      toolchain.gradleVersion?.let { withGradleVersion(it) }
+    }
 
-  @Test
-  fun `xmlReportTask naming a Kover Android variant task is resolved`() {
-    writeAndroidProject("koverXmlReportDebug")
+  @ParameterizedTest(name = "{displayName} [{0}]")
+  @EnumSource(AndroidToolchain::class)
+  fun `xmlReportTask naming a Kover Android variant task is resolved`(toolchain: AndroidToolchain) {
+    writeAndroidProject(toolchain, "koverXmlReportDebug")
 
-    val doctor = runner("koverGateDoctor").build()
+    val doctor = runner(toolchain, "koverGateDoctor").build()
 
     assertEquals(TaskOutcome.SUCCESS, doctor.task(":koverGateDoctor")?.outcome)
     assertTrue(doctor.output.contains("reportDebug.xml"), "Doctor output:\n${doctor.output}")
     assertTrue(doctor.output.contains("Report-contention guard: FULL"), "Doctor output:\n${doctor.output}")
 
-    val result = runner("koverGateReport").build()
+    val result = runner(toolchain, "koverGateReport").build()
 
     assertEquals(TaskOutcome.SUCCESS, result.task(":koverXmlReportDebug")?.outcome)
     assertNull(result.task(":koverXmlReport"))
@@ -166,28 +186,30 @@ class AndroidFunctionalTest {
     assertTrue(report.source?.xmlPath.orEmpty().endsWith("reportDebug.xml"), "Source: ${report.source}")
   }
 
-  @Test
-  fun `root library with an app subproject is gated as a hybrid`() {
-    writeAndroidProject("koverXmlReportDebug")
+  @ParameterizedTest(name = "{displayName} [{0}]")
+  @EnumSource(AndroidToolchain::class)
+  fun `root library with an app subproject is gated as a hybrid`(toolchain: AndroidToolchain) {
+    writeAndroidProject(toolchain, "koverXmlReportDebug")
     File(projectDir, "settings.gradle.kts").appendText("\ninclude(\":app\")\n")
     File(projectDir, "app").mkdirs()
     File(projectDir, "app/build.gradle.kts").writeText("")
 
-    val result = runner("koverGateReport").build()
+    val result = runner(toolchain, "koverGateReport").build()
 
     assertEquals(TaskOutcome.SUCCESS, result.task(":koverGateReport")?.outcome)
     assertEquals(TaskOutcome.SUCCESS, result.task(":koverXmlReportDebug")?.outcome)
   }
 
-  @Test
-  fun `misspelled Android variant task fails the gate listing the available tasks`() {
-    writeAndroidProject("koverXmlReportDebg")
+  @ParameterizedTest(name = "{displayName} [{0}]")
+  @EnumSource(AndroidToolchain::class)
+  fun `misspelled Android variant task fails the gate listing the available tasks`(toolchain: AndroidToolchain) {
+    writeAndroidProject(toolchain, "koverXmlReportDebg")
 
-    val help = runner("help").build()
+    val help = runner(toolchain, "help").build()
 
     assertEquals(TaskOutcome.SUCCESS, help.task(":help")?.outcome)
 
-    val result = runner("koverGateReport").buildAndFail()
+    val result = runner(toolchain, "koverGateReport").buildAndFail()
 
     assertTrue(
       result.output.contains("KoverGate: xmlReportTask 'koverXmlReportDebg' not found"),

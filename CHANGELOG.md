@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The skill and README no longer treat `fullyInstructionCovered: true` as a near-certain sign of a synthetic branch arm.
   An `if` with no `else` shows it too and is a real gap.
+- Bumped kotlinx-serialization from 1.11.0 to 1.12.0.
+- Bumped the Gradle Plugin Publish plugin from 2.1.1 to 2.2.1.
+- Bumped the version catalog update plugin from 1.1.1 to 1.1.2.
+- Upgraded Gradle wrapper from 9.5.0 to 9.8.2.
+- The functional tests for `xmlReportTask` on Android now run against both AGP 8.13.2 and AGP 9.5.0. AGP 8.13.2 runs on
+  Gradle 9.5.0, because it does not work on Gradle 9.6.0 or newer.
 
 ### Fixed
 

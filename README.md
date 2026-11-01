@@ -102,6 +102,8 @@ If you forget to set this and no auto-detectable task exists, the build will fai
 
 koverGate resolves `xmlReportTask` when the task graph is built, not while the project is being configured. Kover registers its variant tasks late in configuration, so naming one of them works without any ordering tricks. The flip side is that a misspelled name no longer fails configuration: `koverGateReport` and the other gate tasks fail with a `not found` message that lists the available `koverXmlReport*` tasks, while `koverGateDoctor` reports the problem and still succeeds.
 
+`xmlReportTask` with a Kover Android variant task is tested on AGP 8.13.2 and on AGP 9.5.0. AGP 9.5.0 requires Gradle 9.6.0 or newer. The AGP 9 test uses AGP's built-in Kotlin, with no `org.jetbrains.kotlin.android` plugin, so if you are on AGP 9, leave that line out of the examples below. The merged-coverage scenarios have not been tested on AGP 9.
+
 ### Android: Merging Unit + Instrumented Coverage
 
 Kover alone cannot see coverage from `androidTest/` instrumented tests — it only instruments JVM-based test tasks. AGP can produce JaCoCo coverage data for connected tests, and merging both at the execution-data level gives a complete picture: a line covered by *either* test type counts as covered.

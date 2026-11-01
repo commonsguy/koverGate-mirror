@@ -96,6 +96,11 @@ the gap report reflects coverage from **both** unit tests (`test/`) and Android 
 (`androidTest/`) combined. The exec data is merged at the JaCoCo execution-data level before the
 XML is produced, so the parser sees a single unified view.
 
+**AGP versions:** `xmlReportTask` with a Kover Android variant task is tested on AGP 8.13.2 and on AGP 9.5.0. AGP 9.5.0
+requires Gradle 9.6.0 or newer. The AGP 9 test uses AGP's built-in Kotlin, with no `org.jetbrains.kotlin.android`
+plugin, so on AGP 9 leave that line out of the examples below. The merged-coverage scenarios have not been tested on
+AGP 9.
+
 ### Scenario 2: Kover + AGP merged (recommended for Android libraries)
 
 Apply Kover with `useJacoco()` so it emits JaCoCo-compatible exec data, then merge with AGP's
