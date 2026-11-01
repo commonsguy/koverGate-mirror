@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-01
+
 ### Added
 
 - Each file entry in `scoped-gap-report.json` now carries `lines`, the instruction and branch counts (`mi`, `ci`, `mb`,
@@ -313,7 +315,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Build cache support via `@CacheableTask`; the task is UP-TO-DATE when inputs have not changed
 - `skills/kover-gate-report.md` skill file for teaching AI coding agents to use the plugin
 
-[Unreleased]: https://codeberg.org/commonsguy/koverGate/compare/0.8.1...HEAD
+[Unreleased]: https://codeberg.org/commonsguy/koverGate/compare/0.9.0...HEAD
+[0.9.0]: https://codeberg.org/commonsguy/koverGate/compare/0.8.1...0.9.0
 [0.8.1]: https://codeberg.org/commonsguy/koverGate/compare/0.8.0...0.8.1
 [0.8.0]: https://codeberg.org/commonsguy/koverGate/compare/0.7.0...0.8.0
 [0.7.0]: https://codeberg.org/commonsguy/koverGate/compare/0.6.0...0.7.0
