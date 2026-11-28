@@ -111,7 +111,7 @@ plugins {
     id("com.android.library") version "8.11.2"
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlinx.kover") version "0.9.11"
-    id("com.commonsware.kovergate") version "0.9.0"
+    id("com.commonsware.kovergate") version "0.9.1"
     jacoco
 }
 
@@ -164,7 +164,7 @@ instrumented-test exec:
 plugins {
     id("com.android.library") version "8.11.2"
     id("org.jetbrains.kotlin.android")
-    id("com.commonsware.kovergate") version "0.9.0"
+    id("com.commonsware.kovergate") version "0.9.1"
     jacoco
 }
 
@@ -380,7 +380,7 @@ Add the two plugins to the target module's `build.gradle.kts`:
 ```kotlin
 plugins {
     id("org.jetbrains.kotlinx.kover") version "0.9.11"
-    id("com.commonsware.kovergate") version "0.9.0"
+    id("com.commonsware.kovergate") version "0.9.1"
 }
 ```
 

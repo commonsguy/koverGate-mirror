@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-28
+
+### Changed
+
+- Bumped kotlinx-serialization from 1.12.0 to 1.13.0. 1.12.0 changed how Json reports exceptions thrown by
+  serializers, and its maintainers rolled that change back in 1.13.0 and recommend upgrading. Because koverGate puts
+  kotlinx-serialization on your build classpath, 0.9.0 forced 1.12.0 on every other plugin in the build that uses it.
+- Bumped Dokka from 2.2.0 to 2.3.0.
+- Bumped JUnit from 5.14.4 to 5.14.5 (JUnit Platform 1.14.4 to 1.14.5).
+
 ## [0.9.0] - 2026-11-01
 
 ### Added
@@ -315,7 +325,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Build cache support via `@CacheableTask`; the task is UP-TO-DATE when inputs have not changed
 - `skills/kover-gate-report.md` skill file for teaching AI coding agents to use the plugin
 
-[Unreleased]: https://codeberg.org/commonsguy/koverGate/compare/0.9.0...HEAD
+[Unreleased]: https://codeberg.org/commonsguy/koverGate/compare/0.9.1...HEAD
+[0.9.1]: https://codeberg.org/commonsguy/koverGate/compare/0.9.0...0.9.1
 [0.9.0]: https://codeberg.org/commonsguy/koverGate/compare/0.8.1...0.9.0
 [0.8.1]: https://codeberg.org/commonsguy/koverGate/compare/0.8.0...0.8.1
 [0.8.0]: https://codeberg.org/commonsguy/koverGate/compare/0.7.0...0.8.0
