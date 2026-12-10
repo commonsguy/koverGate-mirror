@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `koverGateScopedReport` no longer writes an empty report for Kotlin Multiplatform modules (issue #2). It looked for
+  source files only under `src/main/kotlin` and `src/main/java`, so it never found files in `src/commonMain/kotlin`,
+  `src/jvmMain/kotlin` and the like. Android build-type and flavor directories, such as `src/debug/kotlin`, and
+  directories added with `srcDir(...)` were missed the same way. The roots now come from the module's source sets:
+  production Kotlin source sets (`main` and `*Main`), the Java `main` source set, and every Android variant's Java and
+  Kotlin directories.
+
+### Added
+
+- A new `sourceRoots` property in `koverGate {}` lists the directories `koverGateScopedReport` searches. When set, it
+  replaces the roots derived from source sets.
+- `koverGateScopedReport` logs a warning when files in the coverage report cannot be found under any source root, so it
+  can no longer leave them out of the scoped report silently.
+- `koverGateDoctor` lists the scoped report's source roots and marks any that do not exist.
+
 ## [0.9.1] - 2026-11-28
 
 ### Changed

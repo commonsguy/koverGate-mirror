@@ -18,6 +18,7 @@ package com.commonsware.kovergate
 
 import javax.inject.Inject
 import org.gradle.api.Action
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.Property
@@ -113,6 +114,22 @@ public abstract class CoverageGateExtension @Inject constructor(private val obje
    * the task named by [xmlReportTask]) and requires the Kover plugin to be applied.
    */
   public val xmlReportFile: RegularFileProperty = objects.fileProperty()
+
+  /**
+   * The source-root directories `koverGateScopedReport` searches to map each file in the coverage report to the path
+   * `git diff` reports for it. A file is matched as `<root>/<package path>/<file name>`.
+   *
+   * Empty by default, meaning the roots are derived from the module's source sets: the production (`main` and `*Main`)
+   * Kotlin source sets, the Java `main` source set, and every Android variant's Java and Kotlin source directories.
+   * When non-empty, these directories **replace** the derived roots entirely. Set it for a layout the derivation cannot
+   * see:
+   * ```
+   * koverGate {
+   *     sourceRoots.from("src/commonMain/kotlin", "src/jvmMain/kotlin")
+   * }
+   * ```
+   */
+  public val sourceRoots: ConfigurableFileCollection = objects.fileCollection()
 
   /**
    * Records of other modules whose test coverage is attributed to this module's gate, populated by

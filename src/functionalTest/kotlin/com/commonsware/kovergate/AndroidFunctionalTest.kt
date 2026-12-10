@@ -33,7 +33,7 @@ import org.junit.jupiter.params.provider.EnumSource
  * Covers `xmlReportTask` naming one of Kover's Android variant tasks, which Kover registers after koverGate's own
  * `afterEvaluate` has run, on both AGP 8.13.2 and AGP 9.5.0. Skipped when no Android SDK can be found.
  */
-@Suppress("FunctionNaming", "MagicNumber")
+@Suppress("FunctionNaming", "MagicNumber", "TooManyFunctions")
 class AndroidFunctionalTest {
 
   /**
@@ -158,6 +158,22 @@ class AndroidFunctionalTest {
       )
   }
 
+  private fun writeDebugSource(withUncovered: Boolean) {
+    val debugDir = File(projectDir, "src/debug/kotlin/com/example/lib").apply { mkdirs() }
+    val uncovered = if (withUncovered) "\n    fun uncovered(): String = \"uncovered\"" else ""
+
+    File(debugDir, "DebugHelper.kt")
+      .writeText("package com.example.lib\n\nclass DebugHelper {\n    fun label(): String = \"debug\"$uncovered\n}\n")
+  }
+
+  private fun git(vararg args: String) {
+    val process = ProcessBuilder(listOf("git") + args).directory(projectDir).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText()
+    val code = process.waitFor()
+
+    check(code == 0) { "git ${args.joinToString(" ")} failed ($code): $output" }
+  }
+
   private fun runner(toolchain: AndroidToolchain, vararg args: String): GradleRunner =
     GradleRunner.create().withProjectDir(projectDir).withArguments(*args, "--stacktrace").withPluginClasspath().apply {
       toolchain.gradleVersion?.let { withGradleVersion(it) }
@@ -184,6 +200,31 @@ class AndroidFunctionalTest {
 
     assertNotNull(report.source)
     assertTrue(report.source?.xmlPath.orEmpty().endsWith("reportDebug.xml"), "Source: ${report.source}")
+  }
+
+  @ParameterizedTest(name = "{displayName} [{0}]")
+  @EnumSource(AndroidToolchain::class)
+  fun `scoped report includes changed files from a build-type source directory`(toolchain: AndroidToolchain) {
+    writeAndroidProject(toolchain, "koverXmlReportDebug")
+    writeDebugSource(withUncovered = false)
+    git("init", "-b", "main")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test User")
+    git("add", ".")
+    git("commit", "-m", "base")
+    git("checkout", "-b", "feature")
+    writeDebugSource(withUncovered = true)
+    git("add", "src/debug/kotlin")
+    git("commit", "-m", "add uncovered debug function")
+
+    runner(toolchain, "koverGateReport").build()
+    val result = runner(toolchain, "koverGateScopedReport", "-PkoverGateBase=main").build()
+
+    assertEquals(TaskOutcome.SUCCESS, result.task(":koverGateScopedReport")?.outcome)
+    val report =
+      Json.decodeFromString<GapReport>(File(projectDir, "build/reports/kover/scoped-gap-report.json").readText())
+
+    assertEquals(listOf("DebugHelper.kt"), report.files.map { it.name }, "Output:\n${result.output}")
   }
 
   @ParameterizedTest(name = "{displayName} [{0}]")

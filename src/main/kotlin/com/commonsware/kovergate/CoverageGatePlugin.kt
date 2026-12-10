@@ -211,13 +211,18 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
       dependsOn(generateTaskProvider)
     }
 
-    registerScopedReport(project, extension, gapReportProvider, generateTaskProvider)
+    val androidRoots = project.objects.fileCollection()
+
+    registerAndroidSourceRoots(project, androidRoots)
+    val effectiveRoots = effectiveSourceRoots(project, extension.sourceRoots, androidRoots)
+
+    registerScopedReport(project, extension, gapReportProvider, generateTaskProvider, effectiveRoots)
 
     registerBumpTask(project, gapReportProvider, generateTaskProvider)
 
     registerDeltaTask(project, extension, gapReportProvider, generateTaskProvider)
 
-    val doctorTaskProvider = registerDoctorReport(project, extension)
+    val doctorTaskProvider = registerDoctorReport(project, extension, effectiveRoots)
 
     project.afterEvaluate {
       autoDisableJacocoIfNeeded(project)
@@ -231,6 +236,7 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
     extension: CoverageGateExtension,
     gapReportProvider: org.gradle.api.provider.Provider<org.gradle.api.file.RegularFile>,
     generateTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateReportTask>,
+    effectiveRoots: Provider<List<java.io.File>>,
   ) {
     val scopedTaskProvider =
       project.tasks.register("koverGateScopedReport", KoverGateScopedReportTask::class.java) {
@@ -249,7 +255,8 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
         lineStateFile.set(project.layout.buildDirectory.file("reports/kover/scoped-line-state.json"))
         xmlReportFile.set(generateTaskProvider.flatMap { it.xmlReportFile })
         excludePatterns.set(extension.excludePatterns)
-        sourceRoots.from(listOf(project.file("src/main/kotlin"), project.file("src/main/java")))
+        sourceRoots.from(effectiveRoots)
+        projectDirectory.set(project.layout.projectDirectory)
         dependsOn(generateTaskProvider)
         // Git state is not a tracked input, so moving the base ref (and with it the merge-base) would otherwise leave
         // a stale scoped report in place. Always re-run this cheap filtering step.
@@ -308,16 +315,21 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
    *
    * @param project the module the plugin is applied to
    * @param extension the `koverGate {}` extension supplying thresholds, disabled metrics, and recorded contributions
+   * @param effectiveRoots the module's effective scoped-report source roots, shared with `koverGateScopedReport`
    * @return the provider for the registered [KoverGateDoctorTask]
    */
   private fun registerDoctorReport(
     project: Project,
     extension: CoverageGateExtension,
+    effectiveRoots: Provider<List<java.io.File>>,
   ): org.gradle.api.tasks.TaskProvider<KoverGateDoctorTask> =
     project.tasks.register("koverGateDoctor", KoverGateDoctorTask::class.java) {
       group = "verification"
       description =
-        "Prints coverage thresholds, the Kover XML it will read, that XML's freshness, and the resolved excludes"
+        "Prints coverage thresholds, the Kover XML it will read, that XML's freshness, the scoped report's source " +
+          "roots, and the resolved excludes"
+      sourceRoots.from(effectiveRoots)
+      projectDirectory.set(project.layout.projectDirectory)
       projectPath.set(project.path)
       minLineCoverage.set(extension.minLineCoverage)
       minBranchCoverage.set(extension.minBranchCoverage)

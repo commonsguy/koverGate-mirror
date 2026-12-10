@@ -114,6 +114,20 @@ class DoctorFunctionalTest {
   }
 
   @Test
+  fun `doctor lists the effective scoped-report source roots`() {
+    writeSettingsFile()
+    writeExternalXmlBuildFile()
+    File(projectDir, "src/main/kotlin").mkdirs()
+
+    val result = runner("koverGateDoctor").build()
+
+    assertEquals(TaskOutcome.SUCCESS, result.task(":koverGateDoctor")?.outcome)
+    assertTrue(result.output.contains("Scoped-report source roots:"), result.output)
+    assertTrue(result.output.contains("  src/main/kotlin\n"), result.output)
+    assertTrue(result.output.contains("  src/main/java (missing)"), result.output)
+  }
+
+  @Test
   fun `doctor reports a missing XML without failing`() {
     writeSettingsFile()
     writeExternalXmlBuildFile()

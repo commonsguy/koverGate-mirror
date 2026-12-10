@@ -23,6 +23,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
@@ -52,7 +53,12 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
   /** The input gap-report JSON file produced by `koverGateReport`. */
   @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) public abstract val gapReportFile: RegularFileProperty
 
-  /** The module's source-root directories (e.g., `src/main/kotlin`, `src/main/java`). */
+  /**
+   * The module's source-root directories, searched to map each coverage-report file to its `git diff` path.
+   *
+   * Defaults to the module's effective roots: `koverGate { sourceRoots }` when set, otherwise the roots derived from
+   * the module's production source sets. Directories added here with `from(...)` are searched in addition to those.
+   */
   @get:InputFiles
   @get:PathSensitive(PathSensitivity.RELATIVE)
   public abstract val sourceRoots: ConfigurableFileCollection
@@ -144,6 +150,9 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
    */
   @get:Internal public abstract val projectPath: Property<String>
 
+  /** The module's project directory, against which source roots are shown as relative paths in the log. */
+  @get:Internal internal abstract val projectDirectory: DirectoryProperty
+
   /**
    * Sets the base git reference (supports task option `--base`).
    *
@@ -219,7 +228,29 @@ public abstract class KoverGateScopedReportTask : DefaultTask() {
 
     logger.lifecycle(summary)
 
+    warnAboutUnresolvedSources(coverageFiles, sourceRootsList, gitRoot)
+
     writeLineDelta(coverageFiles, sourceRootsList)
+  }
+
+  /**
+   * Logs a warning naming the coverage-report files that could not be found under any source root, which the scoped
+   * report silently leaves out. Logs nothing when every file resolved.
+   *
+   * @param files the parsed coverage of every file in the Kover XML
+   * @param sourceRootsList the module's source roots
+   * @param gitRoot the git repository root
+   */
+  private fun warnAboutUnresolvedSources(files: List<FileCoverage>, sourceRootsList: List<File>, gitRoot: File) {
+    val unresolved =
+      files
+        .filter { resolveGitRelativePath(it.packageName, it.name, sourceRootsList, gitRoot) == null }
+        .map { if (it.packageName.isEmpty()) it.name else "${it.packageName}/${it.name}" }
+    val projectDir = projectDirectory.get().asFile
+    val rootsSearched = sourceRootsList.map { projectRelativePath(projectDir, it) }
+    val warning = unresolvedSourcesWarning(projectPath.get(), unresolved, rootsSearched)
+
+    if (warning != null) logger.warn(warning)
   }
 
   /**

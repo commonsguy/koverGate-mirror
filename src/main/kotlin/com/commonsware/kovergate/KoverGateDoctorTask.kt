@@ -18,6 +18,7 @@ package com.commonsware.kovergate
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
@@ -54,6 +55,8 @@ internal enum class ContentionGuardReach {
  *   [ContentionGuardReach.FULL]
  * @param producerProblem why the configured `xmlReportTask` could not be resolved, or null when it resolved; when
  *   non-null the Kover XML section reports the problem instead of the XML's existence and freshness
+ * @param sourceRoots the effective scoped-report source roots as project-relative paths, in search order, each paired
+ *   with whether it exists on disk
  */
 internal data class DoctorOutputParams(
   val projectPath: String,
@@ -65,12 +68,14 @@ internal data class DoctorOutputParams(
   val resolvedExcludes: List<String>,
   val guardReach: ContentionGuardReach = ContentionGuardReach.FULL,
   val producerProblem: String? = null,
+  val sourceRoots: List<Pair<String, Boolean>> = emptyList(),
 )
 
 /**
  * Builds the human-readable diagnostic that `koverGateDoctor` prints: the per-metric thresholds and their
  * enabled/disabled state, the Kover XML the gate will read and whether it exists, the XML's freshness (from provenance,
- * when available), and the packages excluded via `attributeCoverageFrom`.
+ * when available), the source roots the scoped report searches (marking any that are missing), and the packages
+ * excluded via `attributeCoverageFrom`.
  *
  * @param params the parameters for building doctor output
  * @return the formatted multi-line diagnostic text
@@ -127,6 +132,18 @@ internal fun buildDoctorOutput(params: DoctorOutputParams): String = buildString
 
   appendLine()
 
+  appendLine("Scoped-report source roots:")
+
+  if (params.sourceRoots.isEmpty()) {
+    appendLine("  (none)")
+  } else {
+    for ((path, exists) in params.sourceRoots) {
+      appendLine(if (exists) "  $path" else "  $path (missing)")
+    }
+  }
+
+  appendLine()
+
   appendLine("Excluded packages (attributeCoverageFrom):")
 
   if (resolvedExcludes.isEmpty()) {
@@ -140,8 +157,9 @@ internal fun buildDoctorOutput(params: DoctorOutputParams): String = buildString
 
 /**
  * Diagnostic Gradle task that prints, in one place, the coverage thresholds, the Kover XML the gate will read, that
- * XML's freshness, and the packages excluded via `attributeCoverageFrom`. It never fails the build and never runs
- * tests; it reports whatever state is currently on disk so a stale or missing report can be spotted immediately.
+ * XML's freshness, the scoped report's source roots, and the packages excluded via `attributeCoverageFrom`. It never
+ * fails the build and never runs tests; it reports whatever state is currently on disk so a stale or missing report can
+ * be spotted immediately.
  */
 @DisableCachingByDefault(because = "Diagnostic task that always reports current on-disk state")
 public abstract class KoverGateDoctorTask : DefaultTask() {
@@ -187,6 +205,12 @@ public abstract class KoverGateDoctorTask : DefaultTask() {
    */
   @get:Internal internal abstract val producerProblem: Property<String>
 
+  /** The effective source roots `koverGateScopedReport` searches, in search order. */
+  @get:Internal internal abstract val sourceRoots: ConfigurableFileCollection
+
+  /** The module's project directory, against which [sourceRoots] are shown as relative paths. */
+  @get:Internal internal abstract val projectDirectory: DirectoryProperty
+
   /** Prints the diagnostic. Never fails the build. */
   @TaskAction
   internal fun diagnose() {
@@ -208,6 +232,8 @@ public abstract class KoverGateDoctorTask : DefaultTask() {
         CoverageMetric.METHOD to minMethodCoverage.get(),
         CoverageMetric.CLASS to minClassCoverage.get(),
       )
+    val projectDir = projectDirectory.get().asFile
+    val roots = sourceRoots.files.map { projectRelativePath(projectDir, it) to it.exists() }
     val output =
       buildDoctorOutput(
         DoctorOutputParams(
@@ -220,6 +246,7 @@ public abstract class KoverGateDoctorTask : DefaultTask() {
           resolvedExcludes = resolvedExcludes.get(),
           guardReach = guardReach.getOrElse(ContentionGuardReach.FULL),
           producerProblem = producerProblem.orNull,
+          sourceRoots = roots,
         )
       )
 

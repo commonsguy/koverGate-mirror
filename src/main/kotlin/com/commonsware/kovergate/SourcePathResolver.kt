@@ -18,6 +18,9 @@ package com.commonsware.kovergate
 
 import java.io.File
 
+/** The most unresolved file names [unresolvedSourcesWarning] lists before summarizing the rest as "and N more". */
+private const val MAX_LISTED_UNRESOLVED = 5
+
 /**
  * Resolves a [FileGap] to a path relative to the git repository root, matching the path form emitted by `git diff`.
  *
@@ -61,4 +64,52 @@ internal fun resolveGitRelativePath(
   }
 
   return null
+}
+
+/**
+ * Returns [file]'s path relative to [projectDir] with `/` separators, for display; `.` when they are the same
+ * directory, and a `../` path when [file] lies outside [projectDir].
+ *
+ * @param projectDir the module's project directory
+ * @param file the file or directory to show
+ * @return the display path
+ */
+internal fun projectRelativePath(projectDir: File, file: File): String =
+  projectDir.toPath().relativize(file.toPath()).joinToString("/").ifEmpty { "." }
+
+/**
+ * Builds the warning `koverGateScopedReport` logs when files in the coverage report cannot be found under the source
+ * roots, and so cannot be included in the scoped report.
+ *
+ * @param projectPath the Gradle project path (e.g., `:app`)
+ * @param unresolved the unresolved files, each as `package/Name.kt`, in any order
+ * @param rootsSearched the source roots that were searched, as project-relative paths
+ * @return the warning text, or `null` when [unresolved] is empty
+ */
+internal fun unresolvedSourcesWarning(
+  projectPath: String,
+  unresolved: Collection<String>,
+  rootsSearched: List<String>,
+): String? {
+  if (unresolved.isEmpty()) return null
+
+  val sorted = unresolved.sorted()
+  val noun = if (sorted.size == 1) "source file" else "source files"
+  val roots = if (rootsSearched.isEmpty()) "(none)" else rootsSearched.joinToString(", ")
+
+  return buildString {
+    append("KoverGate [$projectPath]: ${sorted.size} $noun in the coverage report ")
+    appendLine("could not be found under the source roots, so the scoped report cannot include them:")
+
+    for (name in sorted.take(MAX_LISTED_UNRESOLVED)) {
+      appendLine("  $name")
+    }
+
+    if (sorted.size > MAX_LISTED_UNRESOLVED) {
+      appendLine("  and ${sorted.size - MAX_LISTED_UNRESOLVED} more")
+    }
+
+    appendLine("Source roots searched: $roots")
+    append("If these files live in other directories, list those directories with koverGate { sourceRoots.from(...) }.")
+  }
 }

@@ -73,6 +73,10 @@ koverGate {
     // Kover XML report task to wire to. Required for Android projects — see below.
     // Defaults to auto-detecting koverXmlReportJvm or koverXmlReport.
     xmlReportTask.set("koverXmlReportDebug")
+
+    // Directories koverGateScopedReport searches for source files. Empty by default, meaning the
+    // roots come from your source sets. Setting it replaces those roots — see "Source Roots" below.
+    sourceRoots.from("src/commonMain/kotlin", "src/jvmMain/kotlin")
 }
 ```
 
@@ -477,6 +481,35 @@ This runs every submodule's `koverGateScopedReport` task and writes an aggregate
 
 > **Note:** `koverGateScopedReport` does **not** fail the build on gaps. It is a reporting task only; the build gate remains `koverGateReport`.
 
+### Source Roots
+
+The Kover XML names each file only by package and file name, but `git diff` names it by path. To match the two, `koverGateScopedReport` looks for each file at `<root>/<package path>/<file name>` under a list of source roots, and the first match wins. By default the roots come from the module's source sets:
+
+- the Kotlin source sets that hold production code: `main`, and every set whose name ends in `Main` (Kotlin Multiplatform's `commonMain`, `jvmMain`, `androidMain`, and intermediate sets);
+- the Java `main` source set;
+- each Android variant's Java and Kotlin source directories, including build-type and flavor directories such as `src/debug/kotlin`.
+
+Extra directories added with `srcDir(...)` are included. Test source sets are not. If none of these applies, the roots are `src/main/kotlin` and `src/main/java`.
+
+For a layout the source sets do not describe, list the roots yourself. A non-empty `sourceRoots` **replaces** the derived roots:
+
+```kotlin
+koverGate {
+    sourceRoots.from("src/commonMain/kotlin", "src/jvmMain/kotlin")
+}
+```
+
+When a file in the coverage report is not found under any root, the scoped report has to leave it out. `koverGateScopedReport` then logs a warning naming up to five such files and the roots it searched:
+
+```
+KoverGate [:your-module]: 1 source file in the coverage report could not be found under the source roots, so the scoped report cannot include them:
+  com/example/Shared.kt
+Source roots searched: src/main/kotlin, src/main/java
+If these files live in other directories, list those directories with koverGate { sourceRoots.from(...) }.
+```
+
+A file whose directories do not mirror its package (Kotlin's "omitted common package prefix" layout) cannot be matched under any root and always gets this warning. `koverGateDoctor` lists the roots the module uses.
+
 ### Scoped JSON Output
 
 **Leaf module** (`<module>/build/reports/kover/scoped-gap-report.json`) — same shape as `gap-report.json` but `metrics` is always empty:
@@ -734,7 +767,7 @@ For a one-command snapshot of everything that decides a verdict, run:
 ./gradlew :<module>:koverGateDoctor
 ```
 
-It prints the configured thresholds (and which metrics are disabled), the Kover XML the gate will read, whether that XML exists and is stale, and the packages excluded via `attributeCoverageFrom` — without running tests or failing the build:
+It prints the configured thresholds (and which metrics are disabled), the Kover XML the gate will read, whether that XML exists and is stale, the source roots `koverGateScopedReport` searches (see [Source Roots](#source-roots); a root that does not exist is marked `(missing)`), and the packages excluded via `attributeCoverageFrom` — without running tests or failing the build:
 
 ```
 KoverGate doctor for :your-module
@@ -753,6 +786,10 @@ Kover XML: /abs/path/.../report.xml
     newest build script: 2026-06-17T09:12:44Z
     stale: false
   Report-contention guard: FULL
+
+Scoped-report source roots:
+  src/main/kotlin
+  src/main/java (missing)
 
 Excluded packages (attributeCoverageFrom):
   (none)

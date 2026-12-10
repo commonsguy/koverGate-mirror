@@ -249,6 +249,17 @@ When you only need to cover the lines **you changed on the current branch**, use
 
 > **Note:** `koverGateScopedReport` is a reporting task that does not fail the build on gaps. Because it depends on `koverGateGenerateReport` (not on `koverGateReport`), it always completes — even when overall coverage is below threshold. The build gate remains `koverGateReport`.
 
+**An empty scoped report is not proof that your lines are covered.** To match a coverage-report file to a changed path, the task looks for `<root>/<package path>/<file name>` under the module's source roots. By default those come from its source sets: production Kotlin source sets (`main`, `*Main`), the Java `main` source set, and Android variant directories. A file it cannot find is left out of the scoped report. When that happens it logs a warning starting `KoverGate [<module>]: N source file(s) in the coverage report could not be found under the source roots`. If you see that warning, or `"files": []` when you know you changed uncovered code:
+
+1. Run `./gradlew :<module-name>:koverGateDoctor` and read its `Scoped-report source roots:` block. Roots marked `(missing)` do not exist.
+2. If your sources live elsewhere, set the roots explicitly. A non-empty `sourceRoots` **replaces** the derived roots, so list every production root:
+   ```kotlin
+   koverGate {
+       sourceRoots.from("src/commonMain/kotlin", "src/jvmMain/kotlin")
+   }
+   ```
+3. A file whose directories do not mirror its package (Kotlin's "omitted common package prefix" layout) cannot be matched under any root. Fall back to the full `gap-report.json` for that file.
+
 **Override the base ref** if your branch diverges from something other than `main`:
 ```bash
 ./gradlew :<module-name>:koverGateScopedReport --base=develop
@@ -408,6 +419,18 @@ git fetch origin
 
 Then read `<module-name>/build/reports/kover/scoped-gap-report.json`.
 
+An empty `files` array does not prove the changed lines are covered. Check the console for the `could not be found under
+the source roots` warning, and see the empty-report note under **Single-Module Scoped Workflow**. Releases up to 0.9.1
+search only `src/main/kotlin` and `src/main/java`, and they print no warning. On those releases, a Kotlin Multiplatform
+module always gets an empty scoped report. They also lack `koverGate { sourceRoots }`, so add the roots to the task
+instead, which is one more edit to reverse in step 7:
+
+```kotlin
+tasks.named<com.commonsware.kovergate.KoverGateScopedReportTask>("koverGateScopedReport") {
+    sourceRoots.from("src/commonMain/kotlin", "src/jvmMain/kotlin")
+}
+```
+
 Never run `koverGateReport` or `koverGateBump`, because this pass does not adopt a threshold. The scoped report does not
 fail the build on gaps.
 
@@ -502,8 +525,8 @@ package you excluded still appears — suspect a **stale** Kover XML before writ
    ```bash
    ./gradlew :<module>:koverGateDoctor
    ```
-   It prints the thresholds, the Kover XML path, whether that XML exists and is `stale`, and the excluded
-   packages — without running tests or failing the build.
+   It prints the thresholds, the Kover XML path, whether that XML exists and is `stale`, the scoped report's source
+   roots (missing ones marked `(missing)`), and the excluded packages — without running tests or failing the build.
 
 3. **If the report is stale, regenerate coverage** before drawing conclusions:
    ```bash
