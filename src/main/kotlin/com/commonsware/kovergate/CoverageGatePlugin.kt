@@ -419,8 +419,10 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
  * wires the guard-reach level `koverGateDoctor` reports (§6). Split out of [CoverageGatePlugin.applyAsLeaf] because it
  * needs no plugin instance state — only [project] and the providers/extension passed in.
  *
- * A producer named by `xmlReportTask` is never looked up here: Kover registers its Android variant tasks from a nested
- * `afterEvaluate` that runs after this one, so the name is resolved lazily instead (see [wireNamedProducer]).
+ * No producer is looked up here, whatever the branch: Kover registers its per-target tasks (`koverXmlReportJvm`, the
+ * Android variants) from an `afterEvaluate` that can run after this one, so a producer named by `xmlReportTask` is
+ * resolved lazily (see [wireNamedProducer]) and the default one is chosen when the task graph is built (see
+ * [wireDefaultKoverProducer]).
  *
  * @param project the module the plugin is applied to
  * @param extension the `koverGate {}` extension supplying the XML override and producer-task name
@@ -460,7 +462,14 @@ private fun wireProducerResolution(
 
 /**
  * The auto-wired (no `xmlReportFile` override) branch of [wireProducerResolution]: a producer task is the source of the
- * XML, either the one named by `xmlReportTask` (resolved lazily) or Kover's own `koverXmlReportJvm` / `koverXmlReport`.
+ * XML, either the one named by `xmlReportTask` or Kover's own `koverXmlReportJvm` / `koverXmlReport`. Both are resolved
+ * when the task graph is built, so the result does not depend on the order the plugins were applied.
+ *
+ * @param project the module the plugin is applied to
+ * @param extension the `koverGate {}` extension supplying the producer-task name
+ * @param producerStampFileProvider the producer-stamp file's location
+ * @param generateTaskProvider the registered `koverGateGenerateReport` task
+ * @param doctorTaskProvider the registered `koverGateDoctor` task
  */
 private fun wireAutoDetectedKoverProducer(
   project: Project,
@@ -471,7 +480,7 @@ private fun wireAutoDetectedKoverProducer(
 ) {
   if (!project.pluginManager.hasPlugin("org.jetbrains.kotlinx.kover")) {
     throw GradleException(
-      "KoverGate requires the Kover plugin. Apply 'org.jetbrains.kotlinx.kover' before 'com.commonsware.kovergate'."
+      "KoverGate requires the Kover plugin. Apply the 'org.jetbrains.kotlinx.kover' plugin to this module."
     )
   }
 
@@ -485,19 +494,63 @@ private fun wireAutoDetectedKoverProducer(
     attachProducerStamp(project, customTaskName, koverXml, producerStampFileProvider)
     wireNamedProducer(project, customTaskName, generateTaskProvider, doctorTaskProvider)
   } else {
-    val koverTask = findKoverTask(project)
-    val koverXml = project.layout.file(project.provider { koverTask.outputs.files.singleFile })
+    wireDefaultKoverProducer(project, producerStampFileProvider, generateTaskProvider, doctorTaskProvider)
+  }
+}
 
-    attachProducerStamp(project, koverTask.name, koverXml, producerStampFileProvider)
-    generateTaskProvider.configure {
-      dependsOn(koverTask)
-      xmlReportFile.set(koverXml)
-      producerTaskPath.set(koverTask.path)
+/**
+ * Wires Kover's own default producer — `koverXmlReportJvm`, else `koverXmlReport` — without looking a task up during
+ * configuration. Kover registers `koverXmlReportJvm` from an `afterEvaluate` that may run after this plugin's,
+ * depending on the order the plugins were applied, so [selectAutoDetectedKoverTask] runs only when the task graph is
+ * built. Only the selected task writes the producer stamp: the stamp is attached to both candidates, and the one that
+ * is not selected skips it, so running both in one build cannot make the stamp describe a report the gate does not
+ * read.
+ *
+ * @param project the module the plugin is applied to
+ * @param producerStampFileProvider the producer-stamp file's location
+ * @param generateTaskProvider the registered `koverGateGenerateReport` task
+ * @param doctorTaskProvider the registered `koverGateDoctor` task
+ */
+private fun wireDefaultKoverProducer(
+  project: Project,
+  producerStampFileProvider: Provider<RegularFile>,
+  generateTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateReportTask>,
+  doctorTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateDoctorTask>,
+) {
+  val projectPath = project.path
+  val selectedName = project.provider { selectAutoDetectedKoverTask(project.tasks.names) }
+  val koverXml = project.layout.file(project.provider { selectedName.orNull?.let { findTaskOutputFile(project, it) } })
+  val problemProvider = project.provider {
+    if (selectedName.isPresent) {
+      null
+    } else {
+      buildAutoDetectedKoverTaskNotFoundMessage(availableKoverXmlReportTasks(project))
     }
-    doctorTaskProvider.configure {
-      xmlReportFile.set(koverXml)
-      guardReach.set(ContentionGuardReach.FULL)
-    }
+  }
+
+  attachProducerStamp(
+    project,
+    setOf(KOVER_JVM_XML_TASK, KOVER_TOTAL_XML_TASK),
+    selectedName,
+    koverXml,
+    producerStampFileProvider,
+  )
+  generateTaskProvider.configure {
+    dependsOn(
+      project.provider {
+        project.tasks.getByName(
+          selectedName.orNull
+            ?: throw GradleException(buildAutoDetectedKoverTaskNotFoundMessage(availableKoverXmlReportTasks(project)))
+        )
+      }
+    )
+    xmlReportFile.set(koverXml)
+    producerTaskPath.set(selectedName.map { qualifiedTaskPath(projectPath, it) })
+  }
+  doctorTaskProvider.configure {
+    xmlReportFile.set(koverXml)
+    guardReach.set(ContentionGuardReach.FULL)
+    producerProblem.set(problemProvider)
   }
 }
 
@@ -565,27 +618,6 @@ private fun findTaskOutputFile(project: Project, taskName: String): java.io.File
   project.tasks.findByName(taskName)?.outputs?.files?.singleFile
 
 /**
- * Resolves the task that produces the auto-wired Kover XML when `xmlReportTask` is blank: `koverXmlReportJvm` or
- * `koverXmlReport`, both registered when Kover is applied.
- *
- * @param project the module the plugin is applied to
- * @return the resolved producer task
- */
-private fun findKoverTask(project: Project) =
-  project.tasks.findByName("koverXmlReportJvm")
-    ?: project.tasks.findByName("koverXmlReport")
-    ?: run {
-      val candidates = availableKoverXmlReportTasks(project)
-      val hint =
-        if (candidates.isNotEmpty()) " Available koverXmlReport* tasks: ${candidates.joinToString(", ")}." else ""
-      throw GradleException(
-        "KoverGate: Could not find 'koverXmlReportJvm' or 'koverXmlReport'. " +
-          "For Android projects, specify the variant task in the koverGate {} block " +
-          "(e.g., xmlReportTask.set(\"koverXmlReportDebug\")). $hint"
-      )
-    }
-
-/**
  * Builds the error message for an `xmlReportTask` that names a task the project does not have, appending the project's
  * available `koverXmlReport*` tasks as a hint when there are any.
  *
@@ -616,13 +648,8 @@ internal fun qualifiedTaskPath(projectPath: String, taskName: String): String =
   if (projectPath == ":") ":$taskName" else "$projectPath:$taskName"
 
 /**
- * Attaches a configuration-cache-safe `doLast` action to whichever task is named [producerName] that stamps
- * [xmlFileProvider]'s identity (build id, mtime, size) to [stampFileProvider] the instant the producer finishes — the
- * zero-window baseline the report-contention guard compares a gate's read-time observation against (§3).
- *
- * The attachment is lazy (`configureEach`), so it also reaches a producer registered after this call, such as Kover's
- * Android variant tasks. The closure captures only [Provider]s (and the freshness-service provider derived from
- * [project] at configuration time), never `project` or a task reference, so it survives the configuration cache.
+ * Attaches the producer stamp for a producer whose name is known at configuration time. See the overload taking
+ * candidate names for what the stamp is and how it is attached.
  *
  * @param project the module the plugin is applied to
  * @param producerName the name of the task that produces the Kover XML the gate reads
@@ -635,23 +662,62 @@ private fun attachProducerStamp(
   xmlFileProvider: Provider<RegularFile>,
   stampFileProvider: Provider<RegularFile>,
 ) {
+  attachProducerStamp(
+    project,
+    setOf(producerName),
+    project.provider { producerName },
+    xmlFileProvider,
+    stampFileProvider,
+  )
+}
+
+/**
+ * Attaches a configuration-cache-safe `doLast` action to each task named in [candidateNames] that stamps
+ * [xmlFileProvider]'s identity (build id, mtime, size) to [stampFileProvider] the instant the producer finishes — the
+ * zero-window baseline the report-contention guard compares a gate's read-time observation against (§3).
+ *
+ * Only the task whose name equals [selectedName] writes the stamp. A caller that cannot know the producer until the
+ * task graph is built passes every candidate here, and the candidates that are not selected skip the stamp, so they
+ * cannot overwrite it with the identity of an XML file the gate does not read.
+ *
+ * The attachment is lazy (`configureEach`), so it also reaches a producer registered after this call, such as Kover's
+ * Android variant tasks. The closure captures only [Provider]s (and the freshness-service provider derived from
+ * [project] at configuration time), never `project` or a task reference, so it survives the configuration cache.
+ *
+ * @param project the module the plugin is applied to
+ * @param candidateNames the names of the tasks that may produce the Kover XML the gate reads
+ * @param selectedName the name of the task that does produce it, evaluated when the stamp is written
+ * @param xmlFileProvider the Kover XML report's location
+ * @param stampFileProvider the producer-stamp file's location
+ */
+private fun attachProducerStamp(
+  project: Project,
+  candidateNames: Set<String>,
+  selectedName: Provider<String>,
+  xmlFileProvider: Provider<RegularFile>,
+  stampFileProvider: Provider<RegularFile>,
+) {
   val serviceProvider = freshnessServiceProvider(project)
 
   project.tasks.configureEach {
-    if (name == producerName) {
+    val producerName = name
+
+    if (producerName in candidateNames) {
       usesService(serviceProvider)
       doLast {
-        val xmlFile = xmlFileProvider.get().asFile
-        val stamp =
-          ProducerStamp(
-            buildId = serviceProvider.get().buildId,
-            xmlModifiedEpochMs = xmlFile.lastModified(),
-            xmlSizeBytes = xmlFile.length(),
-          )
-        val stampFile = stampFileProvider.get().asFile
+        if (selectedName.orNull == producerName) {
+          val xmlFile = xmlFileProvider.get().asFile
+          val stamp =
+            ProducerStamp(
+              buildId = serviceProvider.get().buildId,
+              xmlModifiedEpochMs = xmlFile.lastModified(),
+              xmlSizeBytes = xmlFile.length(),
+            )
+          val stampFile = stampFileProvider.get().asFile
 
-        stampFile.parentFile.mkdirs()
-        stampFile.writeText(formatStamp(stamp))
+          stampFile.parentFile.mkdirs()
+          stampFile.writeText(formatStamp(stamp))
+        }
       }
     }
   }

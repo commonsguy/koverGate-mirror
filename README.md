@@ -71,7 +71,7 @@ koverGate {
     lineCountsReport.set(true)
 
     // Kover XML report task to wire to. Required for Android projects — see below.
-    // Defaults to auto-detecting koverXmlReportJvm or koverXmlReport.
+    // Defaults to auto-detecting koverXmlReportJvm or koverXmlReport, whatever order the plugins are applied in.
     xmlReportTask.set("koverXmlReportDebug")
 
     // Directories koverGateScopedReport searches for source files. Empty by default, meaning the
@@ -91,6 +91,18 @@ If you do not need to change any of the configuration defaults, you can skip the
 | `CoverageMetric.INSTRUCTION` | Yes |
 | `CoverageMetric.METHOD` | Yes |
 | `CoverageMetric.CLASS` | Yes |
+
+### Which Kover Report Is Gated
+
+With `xmlReportTask` left blank, koverGate gates `koverXmlReportJvm` when the module has it (JVM modules and Kotlin Multiplatform modules with a `jvm()` target), and Kover's total `koverXmlReport` otherwise. koverGate makes that choice when the task graph is built, so it does not depend on the order of the `plugins {}` entries: koverGate can come before or after Kover and the Kotlin plugin.
+
+For a JVM module or a `jvm()`-only Kotlin Multiplatform module, the two reports are the same. For a Kotlin Multiplatform module that also has an Android target, they differ: `koverXmlReportJvm` covers only the JVM target, while `koverXmlReport` also includes the Android code and merges the tests of every target. To gate the total report, name it:
+
+```kotlin
+koverGate {
+    xmlReportTask.set("koverXmlReport")
+}
+```
 
 ### Android Projects
 

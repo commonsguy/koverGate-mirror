@@ -67,7 +67,18 @@ public abstract class CoverageGateExtension @Inject constructor(private val obje
 
   /**
    * The task that produces the Kover XML report `koverGateReport` reads. When blank (the default), the plugin
-   * auto-detects `koverXmlReportJvm` (JVM projects) or `koverXmlReport` (multiplatform aggregate).
+   * auto-detects `koverXmlReportJvm` (JVM and Kotlin Multiplatform modules with a JVM target), else `koverXmlReport`.
+   * The choice is made when the task graph is built, so it does not depend on the order in which this plugin, Kover,
+   * and the Kotlin plugin are applied.
+   *
+   * Set this to `"koverXmlReport"` to gate Kover's total report instead. For a Kotlin Multiplatform module with an
+   * Android target, the total report also includes the Android code and merges the tests of every target, where
+   * `koverXmlReportJvm` covers only the JVM target:
+   * ```
+   * koverGate {
+   *     xmlReportTask.set("koverXmlReport")
+   * }
+   * ```
    *
    * Set this for Android projects where Kover generates variant-specific tasks:
    * ```
@@ -110,8 +121,9 @@ public abstract class CoverageGateExtension @Inject constructor(private val obje
    * }
    * ```
    *
-   * When left unset (the default), KoverGate falls back to auto-detecting `koverXmlReportJvm` / `koverXmlReport` (or
-   * the task named by [xmlReportTask]) and requires the Kover plugin to be applied.
+   * When left unset (the default), KoverGate falls back to the task named by [xmlReportTask] or, when that is blank, to
+   * auto-detecting `koverXmlReportJvm` / `koverXmlReport` once the task graph is built, and requires the Kover plugin
+   * to be applied.
    */
   public val xmlReportFile: RegularFileProperty = objects.fileProperty()
 

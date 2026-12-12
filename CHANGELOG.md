@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With `xmlReportTask` left blank, koverGate now gates `koverXmlReportJvm` whatever order the Kotlin plugin, Kover, and
+  koverGate are applied in (issue #2). It used to gate it only when koverGate was applied after both of the others;
+  otherwise it silently fell back to the total `koverXmlReport`. koverGate now chooses between the two when the task
+  graph is built. **Behavior change:** a JVM or Kotlin Multiplatform module that applied koverGate first moves from the
+  total report to the JVM report. The numbers are the same for a JVM module or a `jvm()`-only module; for a Kotlin
+  Multiplatform module with an Android target, the gated code and percentages change. To keep gating the total report,
+  set `xmlReportTask.set("koverXmlReport")`.
 - `koverGateScopedReport` no longer writes an empty report for Kotlin Multiplatform modules (issue #2). It looked for
   source files only under `src/main/kotlin` and `src/main/java`, so it never found files in `src/commonMain/kotlin`,
   `src/jvmMain/kotlin` and the like. Android build-type and flavor directories, such as `src/debug/kotlin`, and
@@ -23,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `koverGateScopedReport` logs a warning when files in the coverage report cannot be found under any source root, so it
   can no longer leave them out of the scoped report silently.
 - `koverGateDoctor` lists the scoped report's source roots and marks any that do not exist.
+
+### Changed
+
+- The error for a module without the Kover plugin no longer says to apply it *before* koverGate. The order does not
+  matter.
 
 ## [0.9.1] - 2026-11-28
 
