@@ -104,6 +104,8 @@ koverGate {
 }
 ```
 
+Kover measures only JVM and Android code, so neither report covers a Kotlin Multiplatform module's other targets. Code that only iOS, JS, Wasm, or native targets compile, in source sets such as `iosMain`, `jsMain`, `wasmJsMain`, or `nativeMain`, never appears in the report. It does not count toward the thresholds, and `koverGateScopedReport` skips changes to it without comment. The per-target JVM report also leaves out `androidMain`. `commonMain` code appears to the extent that the measured targets' tests reach it. Tests in `iosTest` or `jsTest` count for nothing, so shared code that only those tests exercise shows as uncovered.
+
 ### Android Projects
 
 For Android projects, Kover generates build-variant-specific XML report tasks (`koverXmlReportDebug`, `koverXmlReportRelease`, etc.) rather than the `koverXmlReportJvm` task used by JVM modules. Set `xmlReportTask` to tell koverGate which variant to gate on:
@@ -462,6 +464,8 @@ The `koverGateScopedReport` task filters the gap report to only the lines **chan
 `koverGateScopedReport` depends on `koverGateGenerateReport` (the non-gating JSON writer) and reads its `gap-report.json`. It then diffs the working tree against the merge-base of the configured base ref and `HEAD` — capturing committed and uncommitted changes to tracked files, plus every gap line in untracked (never `git add`-ed), non-gitignored files in full — and keeps only the `uncoveredLines`, `missedBranchLines`, and `partiallyCoveredLines` entries that are in scope. The result is written to `build/reports/kover/scoped-gap-report.json`. Because it depends on the generate step rather than the gate, it always completes — even when overall coverage is below threshold.
 
 > **Note:** Untracked, non-gitignored files are included in full — every gap line counts as in scope, since there is no prior committed version to diff against. Add a file to `.gitignore` if you need it excluded.
+
+> **Note:** Only files in the Kover report can be in scope. In a Kotlin Multiplatform module, changes in source sets that Kover does not measure, such as `iosMain`, `jsMain`, `wasmJsMain`, or `nativeMain` (and `androidMain` when the gated report is the JVM target's), never appear in the scoped report, and no warning is logged. A `"passed": true` says nothing about those lines. See [Which Kover Report Is Gated](#which-kover-report-is-gated).
 
 > **Note:** The base is whatever your local ref points to. A stale local `main` gives an old merge-base, and that can bring other people's already-merged changes into scope. Check `scope.mergeBase` in the report, and after fetching, pass `--base=origin/main` (or `-PkoverGateBase=origin/main`).
 

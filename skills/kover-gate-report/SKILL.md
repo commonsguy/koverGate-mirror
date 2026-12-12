@@ -249,6 +249,8 @@ When you only need to cover the lines **you changed on the current branch**, use
 
 > **Note:** `koverGateScopedReport` is a reporting task that does not fail the build on gaps. Because it depends on `koverGateGenerateReport` (not on `koverGateReport`), it always completes — even when overall coverage is below threshold. The build gate remains `koverGateReport`.
 
+**Kotlin Multiplatform: only JVM and Android code is measured.** Kover never reports code that only iOS, JS, Wasm, or native targets compile (`iosMain`, `jsMain`, `wasmJsMain`, `nativeMain`, and similar). It also leaves out `androidMain` when the gated report is the JVM target's (`koverXmlReportJvm`, `koverXmlReportDesktop`). Changes there never appear in the scoped report, and no warning is logged, so `"passed": true` says nothing about them. Do not write tests to close gaps the report cannot show, and do not count `iosTest` or `jsTest` tests as coverage. If the branch changed such source sets, tell the user that their changes were not coverage-checked. `commonMain` code is measured only through the JVM (or Android) tests that reach it.
+
 **An empty scoped report is not proof that your lines are covered.** To match a coverage-report file to a changed path, the task looks for `<root>/<package path>/<file name>` under the module's source roots. By default those come from its source sets: production Kotlin source sets (`main`, `*Main`), the Java `main` source set, and Android variant directories. For a Kotlin Multiplatform module whose gated report is a single JVM target's (such as `koverXmlReportJvm` or `koverXmlReportDesktop`), the Kotlin roots are only that target's main-compilation source sets. The Kotlin roots are searched most specific first (`jvmMain` before `commonMain`), so an `actual` file wins over a same-named `expect` file, and the doctor lists them in that order. A file it cannot find is left out of the scoped report. When that happens it logs a warning starting `KoverGate [<module>]: N source file(s) in the coverage report could not be found under the source roots`. If you see that warning, or `"files": []` when you know you changed uncovered code:
 
 1. Run `./gradlew :<module-name>:koverGateDoctor` and read its `Scoped-report source roots:` block. Roots marked `(missing)` do not exist.
@@ -410,7 +412,9 @@ On a Kotlin Multiplatform module with an Android target, the default report is t
 only the JVM target: `koverXmlReportJvm` for `jvm()`, or `koverXmlReportDesktop` for `jvm("desktop")` (Kover names it
 after the target). To include the Android code and the tests of every target, add
 `xmlReportTask.set("koverXmlReport")` (the total report). A module with more than one JVM target gets the total report.
-Plugin order in `plugins {}` does not affect this default.
+Plugin order in `plugins {}` does not affect this default. Changes in non-JVM source sets (`iosMain`, `jsMain`, and the
+like) are never checked. See the Kotlin Multiplatform note under **Single-Module Scoped Workflow**, and list those files
+in your step 6 report as not coverage-checked.
 
 koverGate is on both the Gradle Plugin Portal and Maven Central. If it will not resolve in a restricted build, adding
 `mavenCentral()` to `pluginManagement { repositories { } }` in `settings.gradle.kts` may be enough. That is one more
