@@ -172,33 +172,7 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
     )
 
     val producerStampFileProvider = project.layout.buildDirectory.file("reports/kover/producer-stamp.txt")
-    val freshnessServiceProvider = freshnessServiceProvider(project)
-    val generateTaskProvider =
-      project.tasks.register("koverGateGenerateReport", KoverGateReportTask::class.java) {
-        usesService(freshnessServiceProvider)
-        freshnessService.set(freshnessServiceProvider)
-        group = "verification"
-        description = "Parses Kover XML coverage and writes the gap report JSON"
-        projectPath.set(project.path)
-        minLineCoverage.set(extension.minLineCoverage)
-        minBranchCoverage.set(extension.minBranchCoverage)
-        minInstructionCoverage.set(extension.minInstructionCoverage)
-        minMethodCoverage.set(extension.minMethodCoverage)
-        minClassCoverage.set(extension.minClassCoverage)
-        disabledMetrics.set(extension.disabledMetrics)
-        excludePatterns.set(extension.excludePatterns)
-        prettyPrintJson.set(extension.prettyPrintJson)
-        jsonReportFile.set(project.layout.buildDirectory.file("reports/kover/gap-report.json"))
-        baselineReportFile.set(project.layout.buildDirectory.file("reports/kover/gap-report-baseline.json"))
-        lineCountsReport.set(extension.lineCountsReport)
-        lineCountsReportFile.set(project.layout.buildDirectory.file("reports/kover/gap-line-counts.json"))
-        buildScripts.from(buildScriptFiles(project))
-        producerStampFile.set(producerStampFileProvider)
-        failOnContendedReport.set(extension.failOnContendedReport)
-        // Always re-run this cheap (XML→JSON) step so the freshness check is re-evaluated every build and a
-        // stale gap report can never be served from an up-to-date or cached result.
-        outputs.upToDateWhen { false }
-      }
+    val generateTaskProvider = registerGenerateReport(project, extension, producerStampFileProvider)
 
     val gapReportProvider = generateTaskProvider.flatMap { it.jsonReportFile }
 
@@ -212,9 +186,10 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
     }
 
     val androidRoots = project.objects.fileCollection()
+    val producerTaskName = project.objects.property(String::class.java)
 
     registerAndroidSourceRoots(project, androidRoots)
-    val effectiveRoots = effectiveSourceRoots(project, extension.sourceRoots, androidRoots)
+    val effectiveRoots = effectiveSourceRoots(project, extension.sourceRoots, androidRoots, producerTaskName)
 
     registerScopedReport(project, extension, gapReportProvider, generateTaskProvider, effectiveRoots)
 
@@ -226,7 +201,13 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
 
     project.afterEvaluate {
       autoDisableJacocoIfNeeded(project)
-      wireProducerResolution(project, extension, producerStampFileProvider, generateTaskProvider, doctorTaskProvider)
+      wireProducerResolution(
+        project,
+        extension,
+        producerStampFileProvider,
+        ProducerConsumers(generateTaskProvider, doctorTaskProvider),
+        producerTaskName,
+      )
       applyCoverageContributions(project, extension)
     }
   }
@@ -342,28 +323,6 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
     }
 
   /**
-   * Returns the build scripts whose modification times the generate and doctor tasks compare against the Kover XML to
-   * detect a stale report: this module's build script, the root project's build script, the root settings file, and the
-   * version catalog. Only files that currently exist are returned.
-   *
-   * @param project the module the plugin is applied to
-   * @return the existing build-script files relevant to this module's coverage configuration
-   */
-  private fun buildScriptFiles(project: Project): List<java.io.File> {
-    val rootDir = project.rootProject.projectDir
-    val candidates =
-      listOf(
-        project.buildFile,
-        project.rootProject.buildFile,
-        java.io.File(rootDir, "settings.gradle.kts"),
-        java.io.File(rootDir, "settings.gradle"),
-        java.io.File(rootDir, "gradle/libs.versions.toml"),
-      )
-
-    return candidates.filter { it.exists() }
-  }
-
-  /**
    * Automatically disables the Gradle `jacoco` plugin's instrumentation of [Test] tasks when Kover's `useJacoco` is
    * active. Without this, both the Kover JaCoCo agent and the Gradle jacoco plugin agent attach to the same [Test]
    * task, causing a duplicate class definition crash at runtime.
@@ -415,6 +374,18 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
 }
 
 /**
+ * The leaf module's tasks that read the producer's Kover XML, grouped so they travel together through the producer
+ * wiring.
+ *
+ * @property generate the registered `koverGateGenerateReport` task
+ * @property doctor the registered `koverGateDoctor` task
+ */
+private class ProducerConsumers(
+  val generate: org.gradle.api.tasks.TaskProvider<KoverGateReportTask>,
+  val doctor: org.gradle.api.tasks.TaskProvider<KoverGateDoctorTask>,
+)
+
+/**
  * Resolves the producer task for a leaf module's Kover XML in both wiring branches, attaches the producer stamp, and
  * wires the guard-reach level `koverGateDoctor` reports (§6). Split out of [CoverageGatePlugin.applyAsLeaf] because it
  * needs no plugin instance state — only [project] and the providers/extension passed in.
@@ -427,16 +398,21 @@ public class CoverageGatePlugin @Inject constructor(private val listenerRegistry
  * @param project the module the plugin is applied to
  * @param extension the `koverGate {}` extension supplying the XML override and producer-task name
  * @param producerStampFileProvider the producer-stamp file's location
- * @param generateTaskProvider the registered `koverGateGenerateReport` task
- * @param doctorTaskProvider the registered `koverGateDoctor` task
+ * @param consumers the registered `koverGateGenerateReport` and `koverGateDoctor` tasks
+ * @param producerTaskName set here to the name of the task producing the gated Kover XML — the auto-detected one, or
+ *   the non-blank `xmlReportTask` — and left unset when only `xmlReportFile` names the XML, so the scoped-report source
+ *   roots can be scoped to the gated Kotlin Multiplatform JVM target
  */
 private fun wireProducerResolution(
   project: Project,
   extension: CoverageGateExtension,
   producerStampFileProvider: Provider<RegularFile>,
-  generateTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateReportTask>,
-  doctorTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateDoctorTask>,
+  consumers: ProducerConsumers,
+  producerTaskName: Property<String>,
 ) {
+  val generateTaskProvider = consumers.generate
+  val doctorTaskProvider = consumers.doctor
+
   if (extension.xmlReportFile.isPresent) {
     generateTaskProvider.configure { xmlReportFile.set(extension.xmlReportFile) }
     doctorTaskProvider.configure { xmlReportFile.set(extension.xmlReportFile) }
@@ -444,19 +420,14 @@ private fun wireProducerResolution(
     val customTaskName = extension.xmlReportTask.get()
 
     if (customTaskName.isNotBlank()) {
+      producerTaskName.set(customTaskName)
       attachProducerStamp(project, customTaskName, extension.xmlReportFile, producerStampFileProvider)
       wireNamedProducer(project, customTaskName, generateTaskProvider, doctorTaskProvider)
     } else {
       doctorTaskProvider.configure { guardReach.set(ContentionGuardReach.PARTIAL) }
     }
   } else {
-    wireAutoDetectedKoverProducer(
-      project,
-      extension,
-      producerStampFileProvider,
-      generateTaskProvider,
-      doctorTaskProvider,
-    )
+    wireAutoDetectedKoverProducer(project, extension, producerStampFileProvider, consumers, producerTaskName)
   }
 }
 
@@ -468,16 +439,19 @@ private fun wireProducerResolution(
  * @param project the module the plugin is applied to
  * @param extension the `koverGate {}` extension supplying the producer-task name
  * @param producerStampFileProvider the producer-stamp file's location
- * @param generateTaskProvider the registered `koverGateGenerateReport` task
- * @param doctorTaskProvider the registered `koverGateDoctor` task
+ * @param consumers the registered `koverGateGenerateReport` and `koverGateDoctor` tasks
+ * @param producerTaskName set to the name of the task producing the gated Kover XML
  */
 private fun wireAutoDetectedKoverProducer(
   project: Project,
   extension: CoverageGateExtension,
   producerStampFileProvider: Provider<RegularFile>,
-  generateTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateReportTask>,
-  doctorTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateDoctorTask>,
+  consumers: ProducerConsumers,
+  producerTaskName: Property<String>,
 ) {
+  val generateTaskProvider = consumers.generate
+  val doctorTaskProvider = consumers.doctor
+
   if (!project.pluginManager.hasPlugin("org.jetbrains.kotlinx.kover")) {
     throw GradleException(
       "KoverGate requires the Kover plugin. Apply the 'org.jetbrains.kotlinx.kover' plugin to this module."
@@ -489,12 +463,19 @@ private fun wireAutoDetectedKoverProducer(
   if (customTaskName.isNotBlank()) {
     val koverXml = project.layout.file(project.provider { findTaskOutputFile(project, customTaskName) })
 
+    producerTaskName.set(customTaskName)
     generateTaskProvider.configure { xmlReportFile.set(koverXml) }
     doctorTaskProvider.configure { xmlReportFile.set(koverXml) }
     attachProducerStamp(project, customTaskName, koverXml, producerStampFileProvider)
     wireNamedProducer(project, customTaskName, generateTaskProvider, doctorTaskProvider)
   } else {
-    wireDefaultKoverProducer(project, producerStampFileProvider, generateTaskProvider, doctorTaskProvider)
+    wireDefaultKoverProducer(
+      project,
+      producerStampFileProvider,
+      generateTaskProvider,
+      doctorTaskProvider,
+      producerTaskName,
+    )
   }
 }
 
@@ -511,18 +492,24 @@ private fun wireAutoDetectedKoverProducer(
  * @param producerStampFileProvider the producer-stamp file's location
  * @param generateTaskProvider the registered `koverGateGenerateReport` task
  * @param doctorTaskProvider the registered `koverGateDoctor` task
+ * @param producerTaskName set to the selected producer's name, which is resolved only when the scoped-report source
+ *   roots are, so they can be scoped to that producer's Kotlin Multiplatform JVM target
  */
 private fun wireDefaultKoverProducer(
   project: Project,
   producerStampFileProvider: Provider<RegularFile>,
   generateTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateReportTask>,
   doctorTaskProvider: org.gradle.api.tasks.TaskProvider<KoverGateDoctorTask>,
+  producerTaskName: Property<String>,
 ) {
   val projectPath = project.path
   val selectedName = project.provider {
     selectAutoDetectedKoverTask(project.tasks.names, kmpJvmTargetName(readKotlinTargets(project)))
   }
   val koverXml = project.layout.file(project.provider { selectedName.orNull?.let { findTaskOutputFile(project, it) } })
+
+  producerTaskName.set(selectedName)
+
   val problemProvider = project.provider {
     if (selectedName.isPresent) {
       null

@@ -18,12 +18,10 @@ package com.commonsware.kovergate
 
 import java.io.File
 import org.gradle.api.Action
-import org.gradle.api.NamedDomainObjectCollection
 import org.gradle.api.Project
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.Directory
 import org.gradle.api.file.FileCollection
-import org.gradle.api.file.SourceDirectorySet
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.provider.Provider
 
@@ -37,9 +35,14 @@ private val LEGACY_SOURCE_ROOTS = listOf("src/main/kotlin", "src/main/java")
  * Returns the module's effective scoped-report source roots, computed when the provider is queried (after
  * configuration):
  * 1. [override] (`koverGate { sourceRoots }`) when it is non-empty, and nothing else;
- * 2. otherwise the derived roots — the production Kotlin source sets' directories, then the Java `main` source set's
- *    directories, then [androidRoots] — de-duplicated, in that order;
+ * 2. otherwise the derived roots — the Kotlin source sets' directories, then the Java `main` source set's directories,
+ *    then [androidRoots] — de-duplicated, in that order;
  * 3. otherwise, when nothing was derived, `src/main/kotlin` and `src/main/java`.
+ *
+ * The Kotlin source sets are ordered most specific first (a source set before the ones it depends on, so `jvmMain`
+ * before `commonMain`), which makes an `actual` file win over a same-named `expect` file. When the gated Kover report
+ * is a single Kotlin Multiplatform JVM target's, only the source sets of that target's `main` compilation contribute;
+ * otherwise every production source set does. See [kotlinSourceDirs].
  *
  * Only plain directory lists are read, never the source directory sets themselves, so resolving the roots does not
  * depend on any code-generation task.
@@ -47,12 +50,15 @@ private val LEGACY_SOURCE_ROOTS = listOf("src/main/kotlin", "src/main/java")
  * @param project the module the plugin is applied to
  * @param override the user's explicit roots, which replace derivation when non-empty
  * @param androidRoots the Android variants' source directories, filled by [registerAndroidSourceRoots]
+ * @param producerTaskName the name of the task producing the gated Kover XML, when known; unset when the XML comes from
+ *   `xmlReportFile` alone
  * @return the effective roots, in search order
  */
 internal fun effectiveSourceRoots(
   project: Project,
   override: FileCollection,
   androidRoots: FileCollection,
+  producerTaskName: Provider<String>,
 ): Provider<List<File>> = project.provider {
   val overrideRoots = override.files
 
@@ -61,7 +67,7 @@ internal fun effectiveSourceRoots(
   } else {
     val derived = LinkedHashSet<File>()
 
-    derived += kotlinProductionSourceDirs(project)
+    derived += kotlinSourceDirs(project, producerTaskName.orNull)
     derived += javaMainSourceDirs(project)
     derived += androidRoots.files
 
@@ -129,22 +135,33 @@ private fun addVariantSourceDirs(project: Project, variant: Any, androidRoots: C
 }
 
 /**
- * Returns the source directories of every production Kotlin source set (see [isProductionSourceSetName]), read
- * reflectively from the `kotlin` extension because the Kotlin Gradle plugin's classes may live in another class loader.
+ * Returns the source directories of the Kotlin source sets that contribute to the gated report, most specific first
+ * (see [orderMostSpecificFirst]).
+ *
+ * When [producerTaskName] is the report of the module's single Kotlin Multiplatform JVM target (see
+ * [gatedJvmTargetName]), the contributing source sets are those of that target's `main` compilation, whatever their
+ * names. Otherwise — the total report, an Android variant report, no known producer, or a target model that cannot be
+ * read — they are every source set that passes [isProductionSourceSetName].
  *
  * @param project the module to inspect
+ * @param producerTaskName the name of the task producing the gated Kover XML, or `null` when it is not known
  * @return the directories, or an empty list when there is no `kotlin` extension or its shape is unrecognized
  */
-private fun kotlinProductionSourceDirs(project: Project): List<File> {
-  val kotlinExtension = project.extensions.findByName("kotlin") ?: return emptyList()
-
-  return readReflectively(project, "Kotlin source sets for scoped-report source roots", emptyList()) {
-    val sourceSets = invokeGetter(kotlinExtension, "getSourceSets") as NamedDomainObjectCollection<*>
-
-    sourceSets.names.filter(::isProductionSourceSetName).flatMap { name ->
-      (invokeGetter(sourceSets.getByName(name), "getKotlin") as SourceDirectorySet).srcDirs
+private fun kotlinSourceDirs(project: Project, producerTaskName: String?): List<File> {
+  val sourceSets = readKotlinSourceSets(project)
+  val targetSourceSetNames =
+    producerTaskName
+      ?.let { gatedJvmTargetName(it, readKotlinTargets(project)) }
+      ?.let { readMainCompilationSourceSetNames(project, it) }
+      ?.takeIf { it.isNotEmpty() }
+  val contributing =
+    if (targetSourceSetNames != null) {
+      sourceSets.filter { it.name in targetSourceSetNames }
+    } else {
+      sourceSets.filter { isProductionSourceSetName(it.name) }
     }
-  }
+
+  return orderMostSpecificFirst(contributing).flatMap { it.srcDirs }
 }
 
 /**

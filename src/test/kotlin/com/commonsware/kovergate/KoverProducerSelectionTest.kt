@@ -106,6 +106,45 @@ class KoverProducerSelectionTest {
   }
 
   @Test
+  fun `gatedJvmTargetName matches a renamed target to its report`() {
+    val name = gatedJvmTargetName("koverXmlReportDesktop", listOf(target("desktop"), target("iosArm64", "native")))
+
+    assertEquals("desktop", name)
+  }
+
+  @Test
+  fun `gatedJvmTargetName matches the default jvm target to koverXmlReportJvm`() {
+    assertEquals("jvm", gatedJvmTargetName("koverXmlReportJvm", listOf(target("jvm"))))
+  }
+
+  @Test
+  fun `gatedJvmTargetName returns null for the total report`() {
+    assertNull(gatedJvmTargetName("koverXmlReport", listOf(target("jvm"))))
+  }
+
+  @Test
+  fun `gatedJvmTargetName returns null when there is no producer`() {
+    assertNull(gatedJvmTargetName(null, listOf(target("jvm"))))
+  }
+
+  @Test
+  fun `gatedJvmTargetName returns null for an Android library target whose name would match`() {
+    assertNull(gatedJvmTargetName("koverXmlReportAndroid", listOf(target("android", isAndroidLibrary = true))))
+  }
+
+  @Test
+  fun `gatedJvmTargetName returns null for a non-JVM target whose name would match`() {
+    assertNull(gatedJvmTargetName("koverXmlReportIos", listOf(target("ios", "native"))))
+  }
+
+  @Test
+  fun `gatedJvmTargetName with two JVM targets matches only the one whose report is named`() {
+    val targets = listOf(target("desktop"), target("server"))
+
+    assertEquals("server", gatedJvmTargetName("koverXmlReportServer", targets))
+  }
+
+  @Test
   fun `koverXmlReportTaskName capitalizes the variant like Kover does`() {
     assertEquals("koverXmlReportDesktop", koverXmlReportTaskName("desktop"))
     assertEquals("koverXmlReportJvm", koverXmlReportTaskName("jvm"))

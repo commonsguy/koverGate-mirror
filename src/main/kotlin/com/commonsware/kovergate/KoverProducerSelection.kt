@@ -45,6 +45,23 @@ internal fun kmpJvmTargetName(targets: List<KotlinTargetInfo>): String? =
   targets.singleOrNull { it.platformType == "jvm" && !it.isAndroidLibrary }?.name
 
 /**
+ * Identifies the Kotlin Multiplatform JVM target whose Kover report is the gated one: the target that is a JVM target
+ * (platform type `jvm`, and not AGP's Kotlin Multiplatform Android library target) and whose per-target report task,
+ * [koverXmlReportTaskName], is [producerTaskName]. The total `koverXmlReport`, an Android variant report, or no
+ * producer at all identify no target.
+ *
+ * @param producerTaskName the name of the task producing the gated Kover XML, or `null` when it is not known
+ * @param targets the module's Kotlin targets
+ * @return the gated JVM target's name, or `null` when there is not exactly one such target
+ */
+internal fun gatedJvmTargetName(producerTaskName: String?, targets: List<KotlinTargetInfo>): String? =
+  targets
+    .singleOrNull {
+      it.platformType == "jvm" && !it.isAndroidLibrary && koverXmlReportTaskName(it.name) == producerTaskName
+    }
+    ?.name
+
+/**
  * Returns the name of the Kover XML report task for a report variant, as Kover names it: `koverXmlReport` followed by
  * the variant with its first character upper-cased.
  *

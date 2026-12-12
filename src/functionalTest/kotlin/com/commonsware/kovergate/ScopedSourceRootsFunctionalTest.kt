@@ -76,7 +76,13 @@ class ScopedSourceRootsFunctionalTest {
       )
   }
 
-  private fun writeKmpBuildFile() {
+  /**
+   * Writes a Kotlin Multiplatform build with one JVM target named [targetName] (`jvm()` for the default name), followed
+   * by [extraConfig].
+   */
+  private fun writeKmpBuildFile(targetName: String = "jvm", extraConfig: String = "") {
+    val target = if (targetName == "jvm") "jvm()" else "jvm(\"$targetName\")"
+
     File(projectDir, "build.gradle.kts")
       .writeText(
         """
@@ -87,13 +93,42 @@ class ScopedSourceRootsFunctionalTest {
         }
         repositories { mavenCentral() }
         kotlin {
-            jvm()
+            $target
             sourceSets {
                 commonTest.dependencies { implementation(kotlin("test")) }
             }
         }
         """
-          .trimIndent() + "\n" + zeroThresholds
+          .trimIndent() + "\n" + zeroThresholds + "\n" + extraConfig
+      )
+  }
+
+  /**
+   * Writes an `expect fun platform()` in `commonMain` and its `actual` in `desktopMain`, both in `Platform.kt` of
+   * package `com.example`, plus a `commonTest` test that calls it. When [withUncovered] is `true`, the `desktopMain`
+   * file also holds an uncovered top-level function, which only the `actual` file can contain.
+   */
+  private fun writePlatformSources(withUncovered: Boolean) {
+    val commonDir = File(projectDir, "src/commonMain/kotlin/com/example")
+    val desktopDir = File(projectDir, "src/desktopMain/kotlin/com/example")
+    val uncovered = if (withUncovered) "\nfun uncoveredPlatform(): String = \"uncovered\"\n" else ""
+
+    commonDir.mkdirs()
+    desktopDir.mkdirs()
+    File(commonDir, "Platform.kt").writeText("package com.example\n\nexpect fun platform(): String\n")
+    File(desktopDir, "Platform.kt")
+      .writeText("package com.example\n\nactual fun platform(): String = \"desktop\"\n$uncovered")
+    writePlatformTest()
+  }
+
+  private fun writePlatformTest() {
+    val dir = File(projectDir, "src/commonTest/kotlin/com/example")
+
+    dir.mkdirs()
+    File(dir, "PlatformTest.kt")
+      .writeText(
+        "package com.example\n\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n\n" +
+          "class PlatformTest {\n    @Test fun testPlatform() = assertEquals(\"desktop\", platform())\n}\n"
       )
   }
 
@@ -242,5 +277,66 @@ class ScopedSourceRootsFunctionalTest {
     assertEquals(TaskOutcome.SUCCESS, result.task(":koverGateScopedReport")?.outcome)
     assertEquals(listOf("Standard.kt"), readScopedReport().files.map { it.name })
     assertFalse(result.output.contains("could not be found under the source roots"), result.output)
+  }
+
+  @Test
+  fun `KMP scoped report resolves an actual file ahead of its expect file for the gated JVM target`() {
+    writeSettingsFile()
+    writeKmpBuildFile(targetName = "desktop")
+    writePlatformSources(withUncovered = false)
+    commitBaseAndBranch()
+    writePlatformSources(withUncovered = true)
+    commitBranchChanges()
+
+    runner("desktopTest", "koverGateReport").build()
+    val result = runner("koverGateScopedReport", "-PkoverGateBase=main").build()
+
+    assertEquals(TaskOutcome.SUCCESS, result.task(":koverGateScopedReport")?.outcome)
+    val report = readScopedReport()
+
+    assertEquals(listOf("Platform.kt"), report.files.map { it.name }, "files: ${report.files}")
+    assertTrue(report.files.single().uncoveredLines.isNotEmpty(), "files: ${report.files}")
+  }
+
+  @Test
+  fun `KMP scoped report resolves an actual file with the configuration cache`() {
+    writeSettingsFile()
+    writeKmpBuildFile(targetName = "desktop")
+    writePlatformSources(withUncovered = false)
+    commitBaseAndBranch()
+    writePlatformSources(withUncovered = true)
+    commitBranchChanges()
+
+    runner("desktopTest", "koverGateReport").build()
+    runner("koverGateScopedReport", "-PkoverGateBase=main", "--configuration-cache").build()
+    val result = runner("koverGateScopedReport", "-PkoverGateBase=main", "--configuration-cache").build()
+
+    assertTrue(
+      result.output.contains("Reusing configuration cache"),
+      "Expected configuration cache to be reused on second run. Output:\n${result.output}",
+    )
+    val report = readScopedReport()
+
+    assertEquals(listOf("Platform.kt"), report.files.map { it.name }, "files: ${report.files}")
+    assertTrue(report.files.single().uncoveredLines.isNotEmpty(), "files: ${report.files}")
+  }
+
+  @Test
+  fun `KMP scoped report resolves most specific first when no single JVM target is gated`() {
+    writeSettingsFile()
+    writeKmpBuildFile(targetName = "desktop", extraConfig = "koverGate { xmlReportTask.set(\"koverXmlReport\") }")
+    writePlatformSources(withUncovered = false)
+    commitBaseAndBranch()
+    writePlatformSources(withUncovered = true)
+    commitBranchChanges()
+
+    runner("desktopTest", "koverGateReport").build()
+    val result = runner("koverGateScopedReport", "-PkoverGateBase=main").build()
+
+    assertEquals(TaskOutcome.SUCCESS, result.task(":koverGateScopedReport")?.outcome)
+    val report = readScopedReport()
+
+    assertEquals(listOf("Platform.kt"), report.files.map { it.name }, "files: ${report.files}")
+    assertTrue(report.files.single().uncoveredLines.isNotEmpty(), "files: ${report.files}")
   }
 }

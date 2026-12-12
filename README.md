@@ -497,11 +497,13 @@ This runs every submodule's `koverGateScopedReport` task and writes an aggregate
 
 The Kover XML names each file only by package and file name, but `git diff` names it by path. To match the two, `koverGateScopedReport` looks for each file at `<root>/<package path>/<file name>` under a list of source roots, and the first match wins. By default the roots come from the module's source sets:
 
-- the Kotlin source sets that hold production code: `main`, and every set whose name ends in `Main` (Kotlin Multiplatform's `commonMain`, `jvmMain`, `androidMain`, and intermediate sets);
+- the Kotlin source sets that hold production code: `main`, and every set whose name ends in `Main` (Kotlin Multiplatform's `commonMain`, `jvmMain`, `androidMain`, and intermediate sets). When the gated report is the per-target report of a Kotlin Multiplatform JVM target (`koverXmlReportJvm`, or `koverXmlReportDesktop` for `jvm("desktop")`, whether auto-detected or named by `xmlReportTask`), only the source sets of that target's main compilation are used, so iOS, JS, and Android roots are not searched for the JVM report;
 - the Java `main` source set;
 - each Android variant's Java and Kotlin source directories, including build-type and flavor directories such as `src/debug/kotlin`.
 
 Extra directories added with `srcDir(...)` are included. Test source sets are not. If none of these applies, the roots are `src/main/kotlin` and `src/main/java`.
+
+The Kotlin roots are always searched most specific first: a source set comes before the source sets it depends on, so `jvmMain` is searched before `commonMain`, and the `actual` file wins over a same-named `expect` file. Source sets that do not depend on each other are searched alphabetically. `koverGateDoctor` lists the roots in the order they are searched.
 
 For a layout the source sets do not describe, list the roots yourself. A non-empty `sourceRoots` **replaces** the derived roots:
 

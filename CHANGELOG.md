@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directories added with `srcDir(...)` were missed the same way. The roots now come from the module's source sets:
   production Kotlin source sets (`main` and `*Main`), the Java `main` source set, and every Android variant's Java and
   Kotlin directories.
+- `koverGateScopedReport` now resolves a same-named file in several Kotlin Multiplatform source sets to the one that was
+  compiled for the gated report. The Kotlin source roots used to be searched alphabetically, so the `expect` declaration
+  in `commonMain/.../Platform.kt` beat the `actual` one in `jvmMain/.../Platform.kt`, and the changed-lines check
+  compared the wrong file. The Kotlin roots are now searched most specific first (a source set before the ones it
+  depends on), and when the gated report is a single Kotlin Multiplatform JVM target's, only that target's main
+  compilation's source sets are searched. An explicit `sourceRoots` is unchanged.
 
 ### Added
 

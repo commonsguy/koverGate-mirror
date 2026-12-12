@@ -15,8 +15,10 @@
  */
 package com.commonsware.kovergate
 
+import java.io.File
 import org.gradle.api.NamedDomainObjectCollection
 import org.gradle.api.Project
+import org.gradle.api.file.SourceDirectorySet
 
 /**
  * Reads the module's Kotlin targets from the `kotlin` extension, reflectively because the Kotlin Gradle plugin's
@@ -42,6 +44,79 @@ internal fun readKotlinTargets(project: Project): List<KotlinTargetInfo> {
           platformType = (invokeGetter(target, "getPlatformType") as Enum<*>).name,
           isAndroidLibrary = hasSuperclassNamed(target.javaClass, ANDROID_LIBRARY_TARGET_CLASS),
         )
+      }
+    }
+  }
+}
+
+/**
+ * One Kotlin source set, as far as scoped-report source-root derivation cares.
+ *
+ * @property name the source set's name, such as `commonMain` or `desktopMain`
+ * @property dependsOn the names of the source sets this one directly depends on (its parents in the hierarchy)
+ * @property srcDirs the source set's static Kotlin source directories
+ */
+internal data class KotlinSourceSetInfo(val name: String, val dependsOn: Set<String>, val srcDirs: Set<File>)
+
+/**
+ * Reads every Kotlin source set from the `kotlin` extension, reflectively because the Kotlin Gradle plugin's classes
+ * may live in another class loader. Each source set's `dependsOn` parents are recorded by name (empty on Kotlin/JVM and
+ * `kotlin-android` source sets), and only its `kotlin` directory set's static `srcDirs` are read, never generated
+ * directories or the producing tasks behind them.
+ *
+ * @param project the module to inspect
+ * @return the module's Kotlin source sets, or an empty list when there is no `kotlin` extension or its shape is
+ *   unrecognized
+ */
+internal fun readKotlinSourceSets(project: Project): List<KotlinSourceSetInfo> {
+  val kotlinExtension = project.extensions.findByName("kotlin")
+
+  return if (kotlinExtension == null) {
+    emptyList()
+  } else {
+    readReflectively(project, "Kotlin source sets for scoped-report source roots", emptyList()) {
+      val sourceSets = invokeGetter(kotlinExtension, "getSourceSets") as NamedDomainObjectCollection<*>
+
+      sourceSets.map { sourceSet ->
+        val parents = invokeGetter(sourceSet, "getDependsOn") as Collection<*>
+
+        KotlinSourceSetInfo(
+          name = invokeGetter(sourceSet, "getName") as String,
+          dependsOn = parents.filterNotNull().map { invokeGetter(it, "getName") as String }.toSet(),
+          srcDirs = (invokeGetter(sourceSet, "getKotlin") as SourceDirectorySet).srcDirs,
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Reads the names of the source sets that make up one Kotlin Multiplatform target's `main` compilation: the
+ * compilation's `allKotlinSourceSets`, which holds its default source set (`desktopMain`) and every source set that one
+ * depends on, directly or transitively (`commonMain`, and any intermediate set). Read reflectively because the Kotlin
+ * Gradle plugin's classes may live in another class loader.
+ *
+ * @param project the module to inspect
+ * @param targetName the name of the Kotlin target, such as `jvm` or `desktop`
+ * @return the source set names, or `null` when there is no such target, it has no `main` compilation, or the model's
+ *   shape is unrecognized
+ */
+internal fun readMainCompilationSourceSetNames(project: Project, targetName: String): Set<String>? {
+  val kotlinExtension = project.extensions.findByName("kotlin")
+
+  return if (kotlinExtension == null) {
+    null
+  } else {
+    readReflectively(project, "the '$targetName' target's main compilation for scoped-report source roots", null) {
+      val targets = invokeGetter(kotlinExtension, "getTargets") as NamedDomainObjectCollection<*>
+      val compilations = targets.findByName(targetName)?.let { invokeGetter(it, "getCompilations") }
+      val main = (compilations as? NamedDomainObjectCollection<*>)?.findByName("main")
+
+      main?.let { compilation ->
+        (invokeGetter(compilation, "getAllKotlinSourceSets") as Collection<*>)
+          .filterNotNull()
+          .map { invokeGetter(it, "getName") as String }
+          .toSet()
       }
     }
   }
