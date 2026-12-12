@@ -67,13 +67,15 @@ public abstract class CoverageGateExtension @Inject constructor(private val obje
 
   /**
    * The task that produces the Kover XML report `koverGateReport` reads. When blank (the default), the plugin
-   * auto-detects `koverXmlReportJvm` (JVM and Kotlin Multiplatform modules with a JVM target), else `koverXmlReport`.
-   * The choice is made when the task graph is built, so it does not depend on the order in which this plugin, Kover,
-   * and the Kotlin plugin are applied.
+   * auto-detects the report of the module's JVM target, else `koverXmlReport`. That is `koverXmlReportJvm` for a JVM
+   * module or a Kotlin Multiplatform `jvm()` target, and `koverXmlReport<Target>` for a renamed one, such as
+   * `koverXmlReportDesktop` for `jvm("desktop")`. A Kotlin Multiplatform module with more than one JVM target gets the
+   * total report. The choice is made when the task graph is built, so it does not depend on the order in which this
+   * plugin, Kover, and the Kotlin plugin are applied.
    *
    * Set this to `"koverXmlReport"` to gate Kover's total report instead. For a Kotlin Multiplatform module with an
-   * Android target, the total report also includes the Android code and merges the tests of every target, where
-   * `koverXmlReportJvm` covers only the JVM target:
+   * Android target, the total report also includes the Android code and merges the tests of every target, where the JVM
+   * target's report covers only that target:
    * ```
    * koverGate {
    *     xmlReportTask.set("koverXmlReport")

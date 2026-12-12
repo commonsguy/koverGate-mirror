@@ -406,9 +406,11 @@ koverGate {
 }
 ```
 
-On a Kotlin Multiplatform module with an Android target, the default report is `koverXmlReportJvm`, which covers only
-the JVM target. To include the Android code and the tests of every target, add
-`xmlReportTask.set("koverXmlReport")` (the total report). Plugin order in `plugins {}` does not affect this default.
+On a Kotlin Multiplatform module with an Android target, the default report is the JVM target's own report, which covers
+only the JVM target: `koverXmlReportJvm` for `jvm()`, or `koverXmlReportDesktop` for `jvm("desktop")` (Kover names it
+after the target). To include the Android code and the tests of every target, add
+`xmlReportTask.set("koverXmlReport")` (the total report). A module with more than one JVM target gets the total report.
+Plugin order in `plugins {}` does not affect this default.
 
 koverGate is on both the Gradle Plugin Portal and Maven Central. If it will not resolve in a restricted build, adding
 `mavenCentral()` to `pluginManagement { repositories { } }` in `settings.gradle.kts` may be enough. That is one more

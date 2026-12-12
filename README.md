@@ -71,7 +71,7 @@ koverGate {
     lineCountsReport.set(true)
 
     // Kover XML report task to wire to. Required for Android projects — see below.
-    // Defaults to auto-detecting koverXmlReportJvm or koverXmlReport, whatever order the plugins are applied in.
+    // Defaults to auto-detecting the JVM target's report (koverXmlReportJvm, koverXmlReportDesktop, ...) or koverXmlReport, whatever order the plugins are applied in.
     xmlReportTask.set("koverXmlReportDebug")
 
     // Directories koverGateScopedReport searches for source files. Empty by default, meaning the
@@ -94,9 +94,9 @@ If you do not need to change any of the configuration defaults, you can skip the
 
 ### Which Kover Report Is Gated
 
-With `xmlReportTask` left blank, koverGate gates `koverXmlReportJvm` when the module has it (JVM modules and Kotlin Multiplatform modules with a `jvm()` target), and Kover's total `koverXmlReport` otherwise. koverGate makes that choice when the task graph is built, so it does not depend on the order of the `plugins {}` entries: koverGate can come before or after Kover and the Kotlin plugin.
+With `xmlReportTask` left blank, koverGate gates the report of the module's JVM target when Kover has one, and Kover's total `koverXmlReport` otherwise. For a JVM module or a Kotlin Multiplatform module with `jvm()`, that is `koverXmlReportJvm`. Kover names a Kotlin Multiplatform target's report after the target, so a module with `jvm("desktop")` gets `koverXmlReportDesktop`, and koverGate finds it whatever the target is called. A Kotlin Multiplatform module with more than one JVM target has no per-target JVM report in Kover, so koverGate gates the total report there. koverGate makes that choice when the task graph is built, so it does not depend on the order of the `plugins {}` entries: koverGate can come before or after Kover and the Kotlin plugin.
 
-For a JVM module or a `jvm()`-only Kotlin Multiplatform module, the two reports are the same. For a Kotlin Multiplatform module that also has an Android target, they differ: `koverXmlReportJvm` covers only the JVM target, while `koverXmlReport` also includes the Android code and merges the tests of every target. To gate the total report, name it:
+For a JVM module or a Kotlin Multiplatform module with only a JVM target, the two reports are the same. For a Kotlin Multiplatform module that also has an Android target, they differ: the JVM report (`koverXmlReportJvm` or `koverXmlReportDesktop`) covers only the JVM target, while `koverXmlReport` also includes the Android code and merges the tests of every target. To gate the total report, name it:
 
 ```kotlin
 koverGate {

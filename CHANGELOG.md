@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   total report to the JVM report. The numbers are the same for a JVM module or a `jvm()`-only module; for a Kotlin
   Multiplatform module with an Android target, the gated code and percentages change. To keep gating the total report,
   set `xmlReportTask.set("koverXmlReport")`.
+- With `xmlReportTask` left blank, koverGate now finds the report of a renamed Kotlin Multiplatform JVM target (issue
+  #2). Kover names that report after the target, so `jvm("desktop")` produces `koverXmlReportDesktop`, which koverGate
+  did not recognize and so silently fell back to the total `koverXmlReport`. koverGate now reads the module's Kotlin
+  targets and gates the report of the single JVM target, whatever it is called. **Behavior change:** a Kotlin
+  Multiplatform module with a renamed JVM target moves from the total report to its JVM report. The numbers are the
+  same for a module with only that target; with an Android target, the gated code and percentages change. To keep
+  gating the total report, set `xmlReportTask.set("koverXmlReport")`. A module with more than one JVM target still
+  gets the total report, since Kover creates no per-target JVM report for it.
 - `koverGateScopedReport` no longer writes an empty report for Kotlin Multiplatform modules (issue #2). It looked for
   source files only under `src/main/kotlin` and `src/main/java`, so it never found files in `src/commonMain/kotlin`,
   `src/jvmMain/kotlin` and the like. Android build-type and flavor directories, such as `src/debug/kotlin`, and

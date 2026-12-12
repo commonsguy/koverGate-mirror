@@ -16,18 +16,58 @@
 
 package com.commonsware.kovergate
 
+import java.util.Locale
+
 internal const val KOVER_JVM_XML_TASK = "koverXmlReportJvm"
 internal const val KOVER_TOTAL_XML_TASK = "koverXmlReport"
 
+/** The simple name of AGP's Kotlin Multiplatform Android library target class, which Kover treats separately. */
+internal const val ANDROID_LIBRARY_TARGET_CLASS = "KotlinMultiplatformAndroidLibraryTargetImpl"
+
 /**
- * Chooses the task that produces the auto-wired Kover XML when `xmlReportTask` is blank: `koverXmlReportJvm` when the
- * module has it (a JVM or Kotlin Multiplatform module), otherwise the total `koverXmlReport`.
+ * One Kotlin Multiplatform target, as far as Kover report auto-detection cares.
+ *
+ * @property name the target's name, such as `jvm` or `desktop`
+ * @property platformType the name of the target's `KotlinPlatformType`, such as `jvm`, `androidJvm`, or `common`
+ * @property isAndroidLibrary whether the target is AGP's Kotlin Multiplatform Android library target
+ */
+internal data class KotlinTargetInfo(val name: String, val platformType: String, val isAndroidLibrary: Boolean)
+
+/**
+ * Applies Kover's own rule for finding the Kotlin Multiplatform JVM target that gets a per-target JVM report: the
+ * single target whose platform type is `jvm` and that is not AGP's Kotlin Multiplatform Android library target. Like
+ * Kover, this finds nothing when the module has no such target or more than one.
+ *
+ * @param targets the module's Kotlin targets
+ * @return the JVM target's name, or `null` when there is not exactly one
+ */
+internal fun kmpJvmTargetName(targets: List<KotlinTargetInfo>): String? =
+  targets.singleOrNull { it.platformType == "jvm" && !it.isAndroidLibrary }?.name
+
+/**
+ * Returns the name of the Kover XML report task for a report variant, as Kover names it: `koverXmlReport` followed by
+ * the variant with its first character upper-cased.
+ *
+ * @param variant the variant name, such as `desktop`
+ * @return the task name, such as `koverXmlReportDesktop`
+ */
+internal fun koverXmlReportTaskName(variant: String): String =
+  KOVER_TOTAL_XML_TASK + variant.replaceFirstChar { it.uppercase(Locale.ROOT) }
+
+/**
+ * Chooses the task that produces the auto-wired Kover XML when `xmlReportTask` is blank. In order of preference: the
+ * report of the Kotlin Multiplatform JVM target, whatever that target is named (`koverXmlReportDesktop` for
+ * `jvm("desktop")`); `koverXmlReportJvm` (a Kotlin/JVM module, or a Kotlin Multiplatform module with `jvm()`);
+ * otherwise the total `koverXmlReport`.
  *
  * @param taskNames the names of the tasks the module has registered
- * @return the chosen task name, or `null` when neither default task exists
+ * @param kmpJvmTargetName the name of the module's Kotlin Multiplatform JVM target, or `null` when it has none
+ * @return the chosen task name, or `null` when none of the candidates exists
  */
-internal fun selectAutoDetectedKoverTask(taskNames: Collection<String>): String? =
-  listOf(KOVER_JVM_XML_TASK, KOVER_TOTAL_XML_TASK).firstOrNull { it in taskNames }
+internal fun selectAutoDetectedKoverTask(taskNames: Collection<String>, kmpJvmTargetName: String?): String? =
+  listOfNotNull(kmpJvmTargetName?.let(::koverXmlReportTaskName), KOVER_JVM_XML_TASK, KOVER_TOTAL_XML_TASK).firstOrNull {
+    it in taskNames
+  }
 
 /**
  * Builds the error message for a module where auto-detection finds neither `koverXmlReportJvm` nor `koverXmlReport`,

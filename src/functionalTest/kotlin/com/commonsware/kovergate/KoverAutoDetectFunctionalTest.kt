@@ -30,7 +30,8 @@ import org.junit.jupiter.api.io.TempDir
 
 /**
  * Covers auto-detection of the Kover XML producer (blank `xmlReportTask`) when koverGate is applied before the Kotlin
- * and Kover plugins: it must still choose `koverXmlReportJvm`, as it does when koverGate is applied last.
+ * and Kover plugins: it must still choose `koverXmlReportJvm`, as it does when koverGate is applied last, and the
+ * report of a renamed Kotlin Multiplatform JVM target such as `jvm("desktop")`.
  */
 @Suppress("FunctionNaming", "TooManyFunctions")
 class KoverAutoDetectFunctionalTest {
@@ -83,7 +84,9 @@ class KoverAutoDetectFunctionalTest {
     writeSourceAndTest("src/main/kotlin", "src/test/kotlin")
   }
 
-  private fun writeKmpBuildFile() {
+  private fun writeKmpBuildFile(jvmTargetName: String? = null) {
+    val jvmTarget = if (jvmTargetName == null) "jvm()" else "jvm(\"$jvmTargetName\")"
+
     File(projectDir, "build.gradle.kts")
       .writeText(
         """
@@ -94,7 +97,7 @@ class KoverAutoDetectFunctionalTest {
         }
         repositories { mavenCentral() }
         kotlin {
-            jvm()
+            $jvmTarget
             sourceSets {
                 commonTest.dependencies { implementation(kotlin("test")) }
             }
@@ -131,10 +134,14 @@ class KoverAutoDetectFunctionalTest {
     return Json.decodeFromString<GapReport>(jsonFile.readText()).source?.xmlPath.orEmpty().replace('\\', '/')
   }
 
-  private fun assertJvmReportWasGated(result: BuildResult) {
-    assertEquals(TaskOutcome.SUCCESS, result.task(":koverXmlReportJvm")?.outcome, result.output)
+  private fun assertReportWasGated(
+    result: BuildResult,
+    taskName: String = "koverXmlReportJvm",
+    reportFileName: String = "reportJvm.xml",
+  ) {
+    assertEquals(TaskOutcome.SUCCESS, result.task(":$taskName")?.outcome, result.output)
     assertNull(result.task(":koverXmlReport"), "The total report should not run:\n${result.output}")
-    assertTrue(readXmlPath().endsWith("reportJvm.xml"), "Gap report read '${readXmlPath()}'")
+    assertTrue(readXmlPath().endsWith(reportFileName), "Gap report read '${readXmlPath()}'")
     assertTrue(File(projectDir, "build/reports/kover/producer-stamp.txt").exists(), "Producer stamp should be written")
   }
 
@@ -145,7 +152,7 @@ class KoverAutoDetectFunctionalTest {
 
     val result = runner("koverGateReport").build()
 
-    assertJvmReportWasGated(result)
+    assertReportWasGated(result)
 
     val doctor = runner("koverGateDoctor").build()
 
@@ -160,7 +167,7 @@ class KoverAutoDetectFunctionalTest {
 
     val result = runner("koverGateReport").build()
 
-    assertJvmReportWasGated(result)
+    assertReportWasGated(result)
 
     val doctor = runner("koverGateDoctor").build()
 
@@ -197,5 +204,37 @@ class KoverAutoDetectFunctionalTest {
     )
     assertNull(result.task(":koverXmlReport"), "The total report should not run:\n${result.output}")
     assertTrue(readXmlPath().endsWith("reportJvm.xml"), "Gap report read '${readXmlPath()}'")
+  }
+
+  @Test
+  fun `KMP module with a renamed jvm target gates its own report`() {
+    writeSettingsFile()
+    writeKmpBuildFile("desktop")
+
+    val result = runner("koverGateReport").build()
+
+    assertReportWasGated(result, "koverXmlReportDesktop", "reportDesktop.xml")
+
+    val doctor = runner("koverGateDoctor").build()
+
+    assertTrue(doctor.output.contains("reportDesktop.xml"), doctor.output)
+    assertTrue(doctor.output.contains("Report-contention guard: FULL"), doctor.output)
+  }
+
+  @Test
+  fun `KMP module with a renamed jvm target reuses the configuration cache`() {
+    writeSettingsFile()
+    writeKmpBuildFile("desktop")
+
+    runner("koverGateReport", "--configuration-cache").build()
+
+    val result = runner("koverGateReport", "--configuration-cache").build()
+
+    assertTrue(
+      result.output.contains("Reusing configuration cache"),
+      "Expected configuration cache to be reused on second run. Output:\n${result.output}",
+    )
+    assertNull(result.task(":koverXmlReport"), "The total report should not run:\n${result.output}")
+    assertTrue(readXmlPath().endsWith("reportDesktop.xml"), "Gap report read '${readXmlPath()}'")
   }
 }
